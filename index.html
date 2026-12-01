@@ -546,9 +546,6 @@
       <button class="mode-btn active" id="mainSlateBtn">Main Slate</button>
       <button class="mode-btn" id="singleGameBtn">Single Game</button>
     </div>
-    <div class="mode-toggle" style="margin-left:10px;">
-      <button class="mode-btn active" title="FanDuel only for now">FanDuel</button>
-    </div>
   </div>
 
   <section id="gameEnvSection">
@@ -648,6 +645,7 @@
       <select id="tagFilter"><option value="">All script tags</option></select>
       <label class="stack-chk"><input type="checkbox" id="mktOnlyFilter"> Has market projection</label>
       <label class="stack-chk" title="Players whose Unabated projection moved 1.5+ pts since the previous props load, or whose props were pulled."><input type="checkbox" id="movedFilter"> Moved since last load</label>
+      <label class="stack-chk" title="Players whose Model number went up 1+ point because a teammate is out"><input type="checkbox" id="boostFilter"> Teammate out</label>
       <label class="stack-chk"><input type="checkbox" id="showOutFilter"> Show out / marked-out</label>
       <span class="row-count" id="rowCount"></span>
     </div>
@@ -970,7 +968,7 @@
     if (!GL) return null;
     if (!teamPtsIdx){
       var g = {};
-      Object.keys(GL.players).forEach(function(k){ GL.players[k].w.forEach(function(r){ var key = normTeam(r[GC.team]) + '|' + r[13]; g[key] = g[key] || { t: normTeam(r[GC.team]), d: r[GC.date], pts: 0 }; g[key].pts += r[GC.pts]; }); });
+      Object.keys(GL.players).forEach(function(k){ GL.players[k].w.forEach(function(r){ var key = normTeam(r[GC.team]) + '|' + r[13]; g[key] = g[key] || { t: normTeam(r[GC.team]), d: r[GC.date], gid: r[13], pts: 0 }; g[key].pts += r[GC.pts]; }); });
       teamPtsIdx = {};
       Object.values(g).forEach(function(x){ (teamPtsIdx[x.t] = teamPtsIdx[x.t] || []).push(x); });
       Object.keys(teamPtsIdx).forEach(function(t){ teamPtsIdx[t].sort(function(a, b){ return a.d.localeCompare(b.d); }); });
@@ -979,10 +977,11 @@
     if (list.length < 3) return null;
     return list.reduce(function(a, x){ return a + x.pts; }, 0) / list.length;
   }
-  function modelProjection(p){
+  // Base model for one player, before any teammate-out adjustment.
+  function modelBase(p){
     if (!p || !GL) return null;
     var key = (p.teamImplied == null ? '' : p.teamImplied + ',' + p.spread);
-    if (p._mdl && p._mdl.gl === GL && p._mdl.key === key) return p._mdl.v;
+    if (p._mb && p._mb.gl === GL && p._mb.key === key) return p._mb.v;
     var v = null, e = glFind(p);
     var games = e ? e.w.filter(function(r){ return r[GC.min] > 0; }) : [];
     if (games.length >= 3){
@@ -998,27 +997,112 @@
         env = Math.max(-0.12, Math.min(0.12, p.teamImplied / tAvg - 1));
         envNote = 'team implied ' + p.teamImplied.toFixed(1) + ' vs ' + tAvg.toFixed(1) + ' scored lately';
       }
-      var minAdj = 1, sp = Math.abs(p.spread || 0);
-      if (mins >= 28 && sp > 8) minAdj = 1 - Math.min(0.08, 0.012 * (sp - 8));
-      var m = mins * minAdj, st = {};
-      st.pts = m * rate.pts * (1 + 0.8 * env);
-      st.ast = m * rate.ast * (1 + 0.8 * env);
-      st.reb = m * rate.reb * (1 + 0.3 * env);
-      st.stl = m * rate.stl; st.blk = m * rate.blk; st.to = m * rate.to;
-      var fp = st.pts + 1.2 * st.reb + 1.5 * st.ast + 3 * st.stl + 3 * st.blk - st.to;
-      v = { fp: Math.max(0, fp), min: m, rawMin: mins, minAdj: minAdj, stats: st, n: games.length, env: envNote, last: games[games.length - 1][GC.date] };
+      v = { mins: mins, rate: rate, env: env, envNote: envNote, n: games.length, last: games[games.length - 1][GC.date], e: e };
     }
-    p._mdl = { gl: GL, key: key, v: v };
+    p._mb = { gl: GL, key: key, v: v };
     return v;
+  }
+
+  // ── Teammate out: redistribute his minutes and part of his production ──
+  // Only minutes he has actually been playing count: his recency-weighted minutes over his team's
+  // last 10 games, with games he missed counted as 0. If he's been out a while, his teammates' logs
+  // already reflect it and little or nothing is moved.
+  // Minutes go to active teammates, mostly at his position and to players with room to play more
+  // (no one is pushed past 38). Production above a replacement-level player in those minutes is
+  // handed out by usage (each teammate's projected points), capped at +20% per minute.
+  var ADJ_POS = { PG: { PG: 1, SG: 0.6, SF: 0.25, PF: 0.15, C: 0.1 }, SG: { PG: 0.6, SG: 1, SF: 0.6, PF: 0.25, C: 0.1 },
+                  SF: { PG: 0.25, SG: 0.6, SF: 1, PF: 0.6, C: 0.25 }, PF: { PG: 0.1, SG: 0.25, SF: 0.6, PF: 1, C: 0.6 },
+                  C: { PG: 0.1, SG: 0.1, SF: 0.25, PF: 0.6, C: 1 } };
+  function posSim(a, b){
+    var best = 0; a.positions.forEach(function(x){ b.positions.forEach(function(y){ best = Math.max(best, (ADJ_POS[x] || {})[y] || 0); }); });
+    return best || 0.1;
+  }
+  function vacatedMinutes(p){
+    teamRecentPts(p.team);
+    var tg = (teamPtsIdx[p.team] || []).slice(-10); if (!tg.length) return 0;
+    var e = glFind(p); if (!e) return 0;
+    var byG = {}; e.w.forEach(function(r){ byG[r[13]] = r[GC.min]; });
+    var W = 0, s = 0;
+    tg.forEach(function(g, i){ var w = Math.pow(0.8, tg.length - 1 - i); W += w; s += w * (byG[g.gid] || 0); });
+    return W ? s / W : 0;
+  }
+  var teamAdjCache = {};
+  function teamAdjust(team){
+    var mates = M.players.filter(function(p){ return p.team === team; });
+    var outs = mates.filter(isOut), sig = GL ? outs.map(function(p){ return p.id; }).sort().join(',') + '|' + mates.map(function(p){ return p.teamImplied + ',' + p.spread; })[0] : '';
+    var c = teamAdjCache[team];
+    if (c && c.sig === sig && c.gl === GL && c.n === M.players.length) return c.v;
+    var adj = {};
+    var active = mates.filter(function(p){ return !isOut(p) && modelBase(p); });
+    var vac = outs.map(function(o){ var b = modelBase(o); return { p: o, min: vacatedMinutes(o), base: b }; }).filter(function(x){ return x.min >= 4 && x.base; });
+    if (vac.length && active.length){
+      active.forEach(function(p){ adj[p.id] = { addMin: 0, mult: { pts: 1, reb: 1, ast: 1 }, from: [] }; });
+      vac.forEach(function(o){
+        // Minutes.
+        var cap = 38, ws = active.map(function(p){
+          var b = modelBase(p), room = Math.max(0, cap - b.mins - adj[p.id].addMin);
+          return posSim(o.p, p) * room * (b.mins >= 8 ? 1 : 0.5);
+        });
+        var tot = ws.reduce(function(a, x){ return a + x; }, 0), left = o.min;
+        if (tot > 0) active.forEach(function(p, i){
+          var b = modelBase(p), give = Math.min(o.min * ws[i] / tot, Math.max(0, cap - b.mins - adj[p.id].addMin));
+          adj[p.id].addMin += give; left -= give;
+          if (give >= 0.5) adj[p.id].from.push(o.p.name);
+        });
+        // Production above replacement level in his minutes, handed out by usage.
+        var lg = LG_RATE[o.p.positions[0]] || LG_RATE.SF;
+        ['pts', 'ast', 'reb'].forEach(function(k){
+          var excess = o.min * Math.max(0, o.base.rate[k] - 0.8 * lg[k]) * (k === 'reb' ? 0.5 : 1);
+          if (excess <= 0) return;
+          // Higher-usage teammates and those at his position absorb a bigger share (usage^1.5).
+          var us = active.map(function(p){ var b = modelBase(p); return Math.pow((b.mins + adj[p.id].addMin) * b.rate[k], 1.5) * (0.5 + 0.5 * posSim(o.p, p)); });
+          var ut = us.reduce(function(a, x){ return a + x; }, 0); if (!ut) return;
+          active.forEach(function(p, i){
+            var b = modelBase(p), own = (b.mins + adj[p.id].addMin) * b.rate[k];
+            if (own > 0) adj[p.id].mult[k] = Math.min(1.2, adj[p.id].mult[k] * (1 + excess * us[i] / ut / own));
+          });
+        });
+      });
+    }
+    teamAdjCache[team] = { sig: sig, gl: GL, n: M.players.length, v: { adj: adj, outs: vac.map(function(x){ return x.p.name + ' (' + x.min.toFixed(0) + ' min)'; }) } };
+    return teamAdjCache[team].v;
+  }
+
+  function modelProjection(p){
+    var b = modelBase(p); if (!b) return null;
+    var ta = isOut(p) ? null : teamAdjust(p.team), a = ta && ta.adj[p.id];
+    var mins = b.mins + (a ? a.addMin : 0), mult = a ? a.mult : { pts: 1, reb: 1, ast: 1 };
+    var minAdj = 1, sp = Math.abs(p.spread || 0);
+    if (mins >= 28 && sp > 8) minAdj = 1 - Math.min(0.08, 0.012 * (sp - 8));
+    var m = mins * minAdj, st = {}, r = b.rate, env = b.env;
+    st.pts = m * r.pts * mult.pts * (1 + 0.8 * env);
+    st.ast = m * r.ast * mult.ast * (1 + 0.8 * env);
+    st.reb = m * r.reb * mult.reb * (1 + 0.3 * env);
+    st.stl = m * r.stl; st.blk = m * r.blk; st.to = m * r.to;
+    var fp = st.pts + 1.2 * st.reb + 1.5 * st.ast + 3 * st.stl + 3 * st.blk - st.to;
+    // Same player with no teammate adjustment, to size the bump. Under 1 point isn't flagged.
+    var gain = 0;
+    if (a){
+      var m0 = b.mins * (b.mins >= 28 && sp > 8 ? 1 - Math.min(0.08, 0.012 * (sp - 8)) : 1);
+      var fp0 = m0 * (r.pts * (1 + 0.8 * env) + 1.2 * r.reb * (1 + 0.3 * env) + 1.5 * r.ast * (1 + 0.8 * env) + 3 * r.stl + 3 * r.blk - r.to);
+      gain = fp - fp0;
+    }
+    var boost = a && gain >= 1 ? { addMin: a.addMin, mult: mult, from: a.from, outs: ta.outs, gain: gain } : null;
+    return { fp: Math.max(0, fp), min: m, rawMin: b.mins, minAdj: minAdj, stats: st, n: b.n, env: b.envNote, last: b.last, boost: boost };
   }
   function modelTooltip(m, p){
     if (!m) return GL ? 'No Model number: needs 3+ games played this season.' : 'No Model number: gamelogs_nba_2026.js not loaded.';
-    var s = m.stats;
-    return 'Model: ' + m.fp.toFixed(1) + ' FanDuel pts\n' +
-      'Minutes: ' + m.min.toFixed(1) + (m.minAdj < 1 ? ' (from ' + m.rawMin.toFixed(1) + ', trimmed for blowout risk)' : '') + '\n' +
-      'Pts ' + s.pts.toFixed(1) + ' | Reb ' + s.reb.toFixed(1) + ' | Ast ' + s.ast.toFixed(1) + ' | Stl ' + s.stl.toFixed(1) + ' | Blk ' + s.blk.toFixed(1) + ' | TO ' + s.to.toFixed(1) + '\n' +
-      'Environment: ' + m.env + '\n' +
-      m.n + ' games logged, last played ' + m.last.slice(5).replace('-', '/') + '. Does not know injuries or news.';
+    var s = m.stats, out = ['Model: ' + m.fp.toFixed(1) + ' FanDuel pts'];
+    out.push('Minutes: ' + m.min.toFixed(1) + (m.boost ? ' (usual ' + m.rawMin.toFixed(1) + ', +' + m.boost.addMin.toFixed(1) + ' with teammates out)' : '') + (m.minAdj < 1 ? ', trimmed ' + Math.round((1 - m.minAdj) * 100) + '% for blowout risk' : ''));
+    out.push('Pts ' + s.pts.toFixed(1) + ' | Reb ' + s.reb.toFixed(1) + ' | Ast ' + s.ast.toFixed(1) + ' | Stl ' + s.stl.toFixed(1) + ' | Blk ' + s.blk.toFixed(1) + ' | TO ' + s.to.toFixed(1));
+    if (m.boost){
+      var mu = m.boost.mult, bits = [];
+      ['pts', 'ast', 'reb'].forEach(function(k){ if (mu[k] > 1.005) bits.push(k + ' +' + Math.round((mu[k] - 1) * 100) + '%'); });
+      out.push('Up ' + m.boost.gain.toFixed(1) + ' pts with teammates out: ' + m.boost.outs.join(', ') + (bits.length ? '. Per-minute bump: ' + bits.join(', ') : ''));
+    }
+    out.push('Environment: ' + m.env);
+    out.push(m.n + ' games logged, last played ' + m.last.slice(5).replace('-', '/') + '. Teammate-out shifts use FanDuel O tags and players you mark out.');
+    return out.join('\n');
   }
 
   // Hover game logs: last 10 games, then L5 / L10 / season averages.
@@ -1769,7 +1853,7 @@
     var body = $('poolBody'), ps = M.players;
     $('poolEmpty').style.display = ps.length ? 'none' : '';
     var q = ($('searchBox').value || '').toLowerCase(), pos = $('posFilter').value, tm = $('teamFilter').value, gm = $('gameFilter').value, tg = $('tagFilter').value;
-    var mktOnly = $('mktOnlyFilter').checked, moved = $('movedFilter').checked, showOut = $('showOutFilter').checked;
+    var mktOnly = $('mktOnlyFilter').checked, moved = $('movedFilter').checked, showOut = $('showOutFilter').checked, boosted = $('boostFilter').checked;
     var lu = inLineupIds();
     var rows = ps.filter(function(p){
       if (!showOut && isOut(p)) return false;
@@ -1780,6 +1864,7 @@
       if (tg && p.tag !== tg) return false;
       if (mktOnly && !market(p)) return false;
       if (moved && !moveInfo(p)) return false;
+      if (boosted){ var mb = modelProjection(p); if (!mb || !mb.boost) return false; }
       return true;
     });
     var k = S.sort.key, dir = S.sort.dir;
@@ -1804,7 +1889,7 @@
         '<td class="mono">' + money(p.salary) + '</td><td class="mono">' + p.fppg.toFixed(1) + '</td>' +
         '<td class="mono" style="color:' + (u ? 'var(--teal)' : 'var(--muted)') + ';cursor:help;white-space:nowrap;" title="' + esc(projTooltip(u, 'Unabated')) + '">' + (u ? u.fp.toFixed(1) + (u.approx ? '*' : '') : '&mdash;') + mvHtml + '</td>' +
         '<td class="mono" style="color:' + (pr ? 'var(--gold)' : 'var(--muted)') + ';cursor:help;" title="' + esc(predTip) + '">' + (pr ? pr.fp.toFixed(1) : '&mdash;') + '</td>' +
-        (function(){ var md = modelProjection(p); return '<td class="mono" style="color:' + (md ? 'var(--violet)' : 'var(--muted)') + ';cursor:help;" title="' + esc(modelTooltip(md, p)) + '">' + (md ? md.fp.toFixed(1) : '&mdash;') + '</td>'; })() +
+        (function(){ var md = modelProjection(p); return '<td class="mono" style="color:' + (md ? 'var(--violet)' : 'var(--muted)') + ';cursor:help;" title="' + esc(modelTooltip(md, p)) + '">' + (md ? md.fp.toFixed(1) + (md.boost ? '<span class="mv-up" title="Up ' + md.boost.gain.toFixed(1) + ' with teammates out (hover the number for details)">&#9650;' + md.boost.gain.toFixed(1) + '</span>' : '') : '&mdash;') + '</td>'; })() +
         '<td class="mono" style="font-weight:600;" title="' + esc(projSourceUsed(p)) + '">' + pj.toFixed(1) + '</td>' +
         '<td class="mono">' + val.toFixed(2) + '</td>' +
         '<td class="mono" style="color:' + (x5 <= 0 ? 'var(--gold)' : x5 <= 3 ? 'var(--teal)' : 'var(--muted)') + ';">' + (x5 > 0 ? '+' : '') + x5.toFixed(1) + '</td>' +
@@ -2173,11 +2258,11 @@
     $('mapperCloseBtn').onclick = function(){ $('mapper').classList.remove('open'); };
     $('loadPredBtn').onclick = async function(){ var b = this; b.disabled = true; try { await Promise.all([fetchKalshi(), fetchPolymarket()]); } catch(e){ console.warn(e); } finally { b.disabled = false; } };
     ['searchBox'].forEach(function(id){ $(id).oninput = renderTable; });
-    ['posFilter', 'teamFilter', 'gameFilter', 'tagFilter', 'mktOnlyFilter', 'movedFilter', 'showOutFilter'].forEach(function(id){ $(id).onchange = renderTable; });
+    ['posFilter', 'teamFilter', 'gameFilter', 'tagFilter', 'mktOnlyFilter', 'movedFilter', 'boostFilter', 'showOutFilter'].forEach(function(id){ $(id).onchange = renderTable; });
     document.querySelectorAll('#poolTable th[data-key]').forEach(function(h){ h.onclick = function(){ var k = h.getAttribute('data-key'); if (S.sort.key === k) S.sort.dir *= -1; else { S.sort.key = k; S.sort.dir = /name|team|opp|position|tag/.test(k) ? 1 : -1; } renderTable(); saveState(); }; });
     $('poolBody').onclick = function(e){
       var st = e.target.closest('[data-star]'); if (st){ toggleTop(st.getAttribute('data-star')); return; }
-      var ob = e.target.closest('[data-out]'); if (ob){ var p = byId[ob.getAttribute('data-out')]; var k = outKey(p); if (outPlayers[k]) delete outPlayers[k]; else outPlayers[k] = Date.now() + 2 * 86400000; try { localStorage.setItem(OUT_KEY, JSON.stringify(outPlayers)); } catch(x){} renderTable(); return; }
+      var ob = e.target.closest('[data-out]'); if (ob){ var p = byId[ob.getAttribute('data-out')]; var k = outKey(p); if (outPlayers[k]) delete outPlayers[k]; else outPlayers[k] = Date.now() + 2 * 86400000; try { localStorage.setItem(OUT_KEY, JSON.stringify(outPlayers)); } catch(x){} refreshLineupUI(); return; }
       var ad = e.target.closest('[data-add]'); if (ad) addToLineup(ad.getAttribute('data-add'));
     };
     $('tpTabs').onclick = function(e){ var b = e.target.closest('[data-tppos]'); if (!b) return; S.tpPos = b.getAttribute('data-tppos'); renderTopPlayers(); };
@@ -2208,7 +2293,7 @@
   window.NBASlateIQ = { statMeanFromLine: statMeanFromLine, buildProjection: buildProjection, parseCsvText: parseCsvText, loadPool: loadPool,
     optimize: optimize, bulkGenerate: bulkGenerate, state: function(){ return S; }, mode: function(){ return M; }, proj: proj, slots: slots, byId: function(){ return byId; },
     computeUnabated: computeUnabated, setRawUnabated: function(r){ rawUnabated = r; }, setBtMap: function(m){ btMap = m; }, ladderMeans: ladderMeans,
-    kalshiName: kalshiName, logRatios: logRatios, glStatus: glStatus, glHtml: glHtml, modelProjection: modelProjection, kalshiLine: kalshiLine, polyStat: polyStat, buildOddsMap: buildOddsMap, refresh: refreshLineupUI, switchMode: switchMode, mapperRows: mapperRows, guessStat: guessStat };
+    kalshiName: kalshiName, logRatios: logRatios, glStatus: glStatus, glHtml: glHtml, modelProjection: modelProjection, modelBase: modelBase, teamAdjust: teamAdjust, vacatedMinutes: vacatedMinutes, kalshiLine: kalshiLine, polyStat: polyStat, buildOddsMap: buildOddsMap, refresh: refreshLineupUI, switchMode: switchMode, mapperRows: mapperRows, guessStat: guessStat };
 
   loadState();
   renderLegend(); wire(); glWire();
