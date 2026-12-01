@@ -1311,6 +1311,14 @@
     if (!rawUnabated) return;
     var over = {}, under = {}, alts = {};
     var unmapped = {};
+    // How many players each prop type covers. When two types are mapped to the same stat,
+    // the one covering the most players (the full-game market) wins for every player.
+    var btSize = {};
+    Object.values(rawUnabated.pregame).forEach(function(e){ if (!e.betSubType) btSize[e.betTypeId] = (btSize[e.betTypeId] || 0) + Object.keys(e.sides || {}).length; });
+    var chosenBt = {};   // stat -> winning betTypeId
+    Object.keys(btSize).forEach(function(bt){ var k = btMap[bt]; if (!k || k === 'ignore') return; if (!chosenBt[k] || btSize[bt] > btSize[chosenBt[k]]) chosenBt[k] = bt; });
+    var shadowed = Object.keys(btSize).filter(function(bt){ var k = btMap[bt]; return k && k !== 'ignore' && chosenBt[k] !== bt; });
+    if (shadowed.length) console.log('Unabated: these prop types are mapped to a stat another, larger type already covers, so they are not used: ' + shadowed.map(function(bt){ return bt + ' (' + btMap[bt] + ')'; }).join(', '));
     Object.values(rawUnabated.pregame).forEach(function(e){
       var key = btMap[e.betTypeId];
       if (!key){ unmapped[e.betTypeId] = 1; return; }
@@ -1319,10 +1327,11 @@
         if (!sd.personId) return;
         var isOver = swapSides ? sd.sideIndex === 1 : sd.sideIndex !== 1;
         if (e.betSubType){
-          if (!isOver) return;
+          if (!isOver || String(chosenBt[key]) !== String(e.betTypeId)) return;
           var a = (alts[sd.personId] = alts[sd.personId] || {}); (a[key] = a[key] || []).push(sd.marketSourceLines);
           return;
         }
+        if (String(chosenBt[key]) !== String(e.betTypeId)) return;
         var tgt = isOver ? over : under;
         (tgt[sd.personId] = tgt[sd.personId] || {})[key] = sd.marketSourceLines;
       });
@@ -1382,9 +1391,13 @@
   var KALSHI_SERIES = [
     { re: /^KXNBAPTS(PROT)?$/, key: 'pts' }, { re: /^KXNBAREB(PROT)?$/, key: 'reb' }, { re: /^KXNBAAST(PROT)?$/, key: 'ast' },
     { re: /^KXNBAPRA(PROT)?$/, key: 'pra' }, { re: /^KXNBASTL(PROT)?$/, key: 'stl' }, { re: /^KXNBABLK(PROT)?$/, key: 'blk' },
-    { re: /^KXNBA(TO|TOV)(PROT)?$/, key: 'to' }, { re: /^KXNBA3PT(PROT)?$/, key: 'fg3m' }
+    { re: /^KXNBA(TO|TOV)(PROT)?$/, key: 'to' }, { re: /^KXNBA3PT(PROT)?$/, key: 'fg3m' },
+    // Combo ladders: fill a missing points/rebounds/assists piece. STOCK(S) = steals + blocks.
+    { re: /^KXNBAPR(PROT)?$/, key: 'pr' }, { re: /^KXNBAPA(PROT)?$/, key: 'pa' }, { re: /^KXNBARA(PROT)?$/, key: 'ra' },
+    { re: /^KXNBASTOCKS?(PROT)?$/, key: 'stocks' }
   ];
-  var NAME_SHAPE = /^[A-Za-z.'\-]+(\s+[A-Za-z.'\-]+)+$/;
+  // Any letters, including accents (Jokić, Şengün, Dončić), so those players aren't dropped.
+  var NAME_SHAPE = /^[\p{L}.'\u2019\-]+(\s+[\p{L}.'\u2019\-]+)+$/u;
   function kalshiName(mkt){
     var t = mkt.title || '', i = t.indexOf(':');
     if (i > 0){ var n = t.slice(0, i).trim(); if (NAME_SHAPE.test(n)) return n; }
@@ -1457,7 +1470,7 @@
     }); });
     if (skipped.length) console.log('Kalshi NBA series not used: ' + skipped.join(', '));
     if (!series.length){ setStatus('kalshiStatus', sr.failed ? 'Kalshi: series lookup failed, try again shortly.' : 'Kalshi: no NBA prop series open right now.'); return; }
-    var cands = {}, diag = { markets: 0, kept: 0, noName: 0, noLine: 0, noPrice: 0 }, failed = 0, queue = series.slice();
+    var cands = {}, diag = { markets: 0, kept: 0, noName: 0, noLine: 0, noPrice: 0, noNameEx: [] }, failed = 0, queue = series.slice();
     async function worker(){
       while (queue.length){
         var rs = queue.shift();
@@ -1465,7 +1478,7 @@
         if (res.failed) failed++;
         res.pages.forEach(function(pg){ (pg.events || []).forEach(function(ev){ (ev.markets || []).forEach(function(mk){
           diag.markets++;
-          var nm = kalshiName(mk); if (!nm){ diag.noName++; return; }
+          var nm = kalshiName(mk); if (!nm){ diag.noName++; if (diag.noNameEx.length < 8) diag.noNameEx.push(mk.title + ' | ' + (mk.yes_sub_title || '')); return; }
           var L = kalshiLine(mk); if (L == null){ diag.noLine++; return; }
           var bid = mk.yes_bid_dollars != null ? parseFloat(mk.yes_bid_dollars) : null, ask = mk.yes_ask_dollars != null ? parseFloat(mk.yes_ask_dollars) : null;
           var last = mk.last_price_dollars != null ? parseFloat(mk.last_price_dollars) : null;
@@ -1489,7 +1502,7 @@
       if (pj){ out[n] = pj; kept++; }
     });
     M.kalshi = out; M.loadedAt.kalshi = Date.now();
-    console.log('Kalshi NBA: ' + diag.markets + ' markets, ' + diag.kept + ' kept, ' + diag.noName + ' no name, ' + diag.noLine + ' no line, ' + diag.noPrice + ' no price.');
+    console.log('Kalshi NBA: ' + diag.markets + ' markets, ' + diag.kept + ' kept, ' + diag.noName + ' no name, ' + diag.noLine + ' no line, ' + diag.noPrice + ' no price (dead rungs, normal).' + (diag.noNameEx.length ? ' Examples with no player name: ' + diag.noNameEx.join(' || ') : ''));
     setStatus('kalshiStatus', 'Kalshi: ' + kept + ' players (' + ago(M.loadedAt.kalshi) + ')' + (failed ? ', ' + failed + ' group(s) failed' : ''));
     renderTable(); renderTopPlayers(); refreshLineupUI(); saveState();
   }
