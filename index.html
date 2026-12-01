@@ -949,6 +949,53 @@
     p._lr = { gl: GL, v: v };
     return v;
   }
+  // Hover game logs: last 10 games, then L5 / L10 / season averages.
+  function glFp(r){ return r[GC.pts] + 1.2 * r[GC.reb] + 1.5 * r[GC.ast] + 3 * r[GC.stl] + 3 * r[GC.blk] - r[GC.to]; }
+  var GL_SHOW = [['MIN', 'min'], ['PTS', 'pts'], ['REB', 'reb'], ['AST', 'ast'], ['STL', 'stl'], ['BLK', 'blk'], ['TO', 'to'], ['3PM', 'fg3m']];
+  function glHtml(p){
+    var e = glFind(p);
+    var head = '<div class="gl-h"><b>' + esc(p.name) + '</b><span>' + esc(p.team) + ' &middot; ' + esc(p.position) + (GL && GL.meta && GL.meta.through ? ' &middot; through ' + esc(GL.meta.through.slice(5).replace('-', '/')) : '') + '</span></div>';
+    if (!GL) return head + '<div style="color:var(--muted);">gamelogs_nba_2026.js not found next to this page.</div>';
+    if (!e || !e.w.length) return head + '<div style="color:var(--muted);">No games played this season.</div>';
+    var w = e.w, last = w.slice(-10).reverse();
+    var th = '<tr><th>Date</th><th>Opp</th>' + GL_SHOW.map(function(c){ return '<th>' + c[0] + '</th>'; }).join('') + '<th>FD Pts</th></tr>';
+    var rows = last.map(function(r){
+      var d = r[GC.date].slice(5).replace('-', '/'), opp = (r[GC.home] ? '' : '@') + r[GC.opp] + (r[GC.start] ? '' : ' <span style="color:var(--muted);font-size:10px;">bench</span>');
+      return '<tr><td>' + d + '</td><td>' + opp + '</td>' + GL_SHOW.map(function(c){ return '<td>' + Math.round(r[GC[c[1]]]) + '</td>'; }).join('') + '<td class="gl-fp">' + glFp(r).toFixed(1) + '</td></tr>';
+    }).join('');
+    function avgRow(label, set){
+      if (!set.length) return '';
+      return '<tr class="gl-avg"><td>' + label + '</td><td>' + set.length + 'g</td>' + GL_SHOW.map(function(c){
+        return '<td>' + (set.reduce(function(a, r){ return a + r[GC[c[1]]]; }, 0) / set.length).toFixed(1) + '</td>'; }).join('') +
+        '<td>' + (set.reduce(function(a, r){ return a + glFp(r); }, 0) / set.length).toFixed(1) + '</td></tr>';
+    }
+    var foot = avgRow('L5', w.slice(-5)) + (w.length > 5 ? avgRow('L10', w.slice(-10)) : '') + (w.length > 10 ? avgRow('Season', w) : '');
+    var traded = normTeam(e.t) !== p.team ? '<div style="color:var(--amber);font-size:11px;margin-top:5px;">Logs list him with ' + esc(e.t) + '; FanDuel has ' + esc(p.team) + '.</div>' : '';
+    return head + '<table>' + th + rows + foot + '</table>' + traded;
+  }
+  function glWire(){
+    var tip = document.createElement('div'); tip.id = 'glTip'; document.body.appendChild(tip);
+    var cur = null;
+    function place(ev){
+      var pad = 14, w = tip.offsetWidth, h = tip.offsetHeight, x = ev.clientX + pad, y = ev.clientY + pad;
+      if (x + w > window.innerWidth - 8) x = Math.max(8, ev.clientX - w - pad);
+      if (y + h > window.innerHeight - 8) y = Math.max(8, ev.clientY - h - pad);
+      tip.style.left = x + 'px'; tip.style.top = y + 'px';
+    }
+    document.addEventListener('mouseover', function(ev){
+      var el = ev.target.closest ? ev.target.closest('[data-gl]') : null;
+      if (!el || el === cur) return;
+      var p = byId[el.getAttribute('data-gl')]; if (!p) return;
+      cur = el; tip.innerHTML = glHtml(p); tip.style.display = 'block'; place(ev);
+    });
+    document.addEventListener('mousemove', function(ev){ if (cur) place(ev); });
+    document.addEventListener('mouseout', function(ev){
+      if (!cur) return;
+      var to = ev.relatedTarget;
+      if (to && to.closest && to.closest('[data-gl]') === cur) return;
+      cur = null; tip.style.display = 'none';
+    });
+  }
   function glStatus(){
     if (!GL || !GL.meta) return 'Game logs: not loaded (estimates by position)';
     var d = GL.meta.through ? new Date(GL.meta.through + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : '?';
@@ -1671,11 +1718,12 @@
       var predTip = pr ? pr.parts.map(function(x){ return projTooltip(x.d, x.src); }).join('\n\n') : 'No Kalshi or Polymarket number for this player.';
       if (pr && pr.parts.length === 2) predTip = 'Average of Kalshi ' + pr.parts[0].fp.toFixed(1) + ' and Polymarket ' + pr.parts[1].fp.toFixed(1) + '\n\n' + predTip;
       var val = p.salary ? pj / (p.salary / 1000) : 0, x5 = p.salary ? (p.salary / 1000) * 5 - pj : 0;
+      if (Math.abs(x5) < 0.05) x5 = 0;
       var injB = p.inj ? '<span class="inj ' + esc(p.inj) + '" title="' + esc(p.injDet || p.inj) + '">' + esc(p.inj) + '</span>' : '';
       var top = !!M.topPlayers[p.id], marked = isMarkedOut(p);
       return '<tr data-id="' + esc(p.id) + '" class="' + (isOut(p) ? 'is-out ' : '') + (lu[p.id] ? 'in-lu' : '') + '">' +
         '<td><button class="star-btn' + (top ? ' on' : '') + '" data-star="' + esc(p.id) + '" title="' + (top ? 'Remove from' : 'Add to') + ' Top Players">' + (top ? '&#9733;' : '&#9734;') + '</button></td>' +
-        '<td class="pl-name" data-add="' + esc(p.id) + '" title="Click to add to the current lineup">' + esc(p.name) + injB + '</td>' +
+        '<td class="pl-name" data-add="' + esc(p.id) + '" data-gl="' + esc(p.id) + '">' + esc(p.name) + injB + '</td>' +
         '<td>' + esc(p.position) + '</td><td>' + esc(p.team) + '</td><td>' + esc(p.opp) + '</td>' +
         '<td class="mono">' + money(p.salary) + '</td><td class="mono">' + p.fppg.toFixed(1) + '</td>' +
         '<td class="mono" style="color:' + (u ? 'var(--teal)' : 'var(--muted)') + ';cursor:help;white-space:nowrap;" title="' + esc(projTooltip(u, 'Unabated')) + '">' + (u ? u.fp.toFixed(1) + (u.approx ? '*' : '') : '&mdash;') + mvHtml + '</td>' +
@@ -1716,7 +1764,7 @@
       grp.forEach(function(p){
         var n = normalizeName(p.name), u = M.unabated[n], pr = prediction(p), pj = proj(p), t = TAGS[p.tag] || TAGS.unmatched;
         html += '<tr><td><span class="tp-tier-badge t' + tier + '">' + (tier || '&mdash;') + '</span></td><td>' + esc(p.position) + '</td>' +
-          '<td class="nm">' + esc(p.name) + (p.inj ? '<span class="inj ' + esc(p.inj) + '">' + esc(p.inj) + '</span>' : '') + '</td><td>' + esc(p.team) + '</td>' +
+          '<td class="nm" data-gl="' + esc(p.id) + '">' + esc(p.name) + (p.inj ? '<span class="inj ' + esc(p.inj) + '">' + esc(p.inj) + '</span>' : '') + '</td><td>' + esc(p.team) + '</td>' +
           '<td class="mono">' + money(p.salary) + '</td><td class="mono" style="font-weight:600;">' + pj.toFixed(1) + '</td>' +
           '<td class="mono" style="color:var(--teal);">' + (u ? u.fp.toFixed(1) : '&mdash;') + '</td><td class="mono" style="color:var(--gold);">' + (pr ? pr.fp.toFixed(1) : '&mdash;') + '</td>' +
           '<td class="mono">' + (p.salary ? (pj / (p.salary / 1000)).toFixed(2) : '') + '</td><td class="mono">' + (p.teamImplied == null ? '&mdash;' : p.teamImplied.toFixed(1)) + '</td>' +
@@ -1919,7 +1967,7 @@
     $('slotsGrid').innerHTML = SL.map(function(s){
       var p = byId[lu[s.key]];
       return '<div class="slot-card' + (p ? ' filled' : '') + (s.mult > 1 ? ' mvp-slot' : '') + '"><div class="slot-key">' + s.label + (s.mult ? '<span class="slot-mult">' + s.mult + 'x</span>' : '') + '</div>' +
-        (p ? '<div class="slot-name">' + esc(p.name) + '</div><div class="slot-meta">' + esc(p.position) + ' &middot; ' + esc(p.team) + ' &middot; ' + money(p.salary) + ' &middot; ' + (proj(p) * slotMult(s)).toFixed(1) + '</div><button class="slot-remove" data-unslot="' + s.key + '">&times;</button>'
+        (p ? '<div class="slot-name" data-gl="' + esc(p.id) + '">' + esc(p.name) + '</div><div class="slot-meta">' + esc(p.position) + ' &middot; ' + esc(p.team) + ' &middot; ' + money(p.salary) + ' &middot; ' + (proj(p) * slotMult(s)).toFixed(1) + '</div><button class="slot-remove" data-unslot="' + s.key + '">&times;</button>'
            : '<div class="slot-empty">Empty</div>') + '</div>';
     }).join('');
     $('luGrid').innerHTML = M.lineups.length > 1 ? M.lineups.map(function(l, i){
@@ -1936,7 +1984,7 @@
     if (filled.length < 2){ $('expTable').innerHTML = '<tr><td style="color:var(--muted);text-align:left;">Build two or more lineups to see exposure.</td></tr>'; return; }
     $('expTable').innerHTML = '<tr><th style="text-align:left;">Player</th><th>Pos</th><th>Team</th><th>Salary</th><th>Proj</th><th>Lineups</th><th style="text-align:left;">Exposure</th></tr>' +
       ids.map(function(id){ var p = byId[id], pc = cnt[id] / filled.length * 100;
-        return '<tr><td class="nm">' + esc(p.name) + (M.topPlayers[id] ? ' <span style="color:var(--gold);">&#9733;</span>' : '') + '</td><td>' + esc(p.position) + '</td><td>' + esc(p.team) + '</td><td class="mono">' + money(p.salary) + '</td><td class="mono">' + proj(p).toFixed(1) + '</td><td class="mono">' + cnt[id] + '</td>' +
+        return '<tr><td class="nm" data-gl="' + esc(id) + '">' + esc(p.name) + (M.topPlayers[id] ? ' <span style="color:var(--gold);">&#9733;</span>' : '') + '</td><td>' + esc(p.position) + '</td><td>' + esc(p.team) + '</td><td class="mono">' + money(p.salary) + '</td><td class="mono">' + proj(p).toFixed(1) + '</td><td class="mono">' + cnt[id] + '</td>' +
           '<td style="text-align:left;"><span class="exp-bar" style="width:' + Math.round(pc * 1.6) + 'px;"></span> <span class="mono">' + pc.toFixed(0) + '%</span></td></tr>';
       }).join('');
   }
@@ -2058,10 +2106,10 @@
   window.NBASlateIQ = { statMeanFromLine: statMeanFromLine, buildProjection: buildProjection, parseCsvText: parseCsvText, loadPool: loadPool,
     optimize: optimize, bulkGenerate: bulkGenerate, state: function(){ return S; }, mode: function(){ return M; }, proj: proj, slots: slots, byId: function(){ return byId; },
     computeUnabated: computeUnabated, setRawUnabated: function(r){ rawUnabated = r; }, setBtMap: function(m){ btMap = m; }, ladderMeans: ladderMeans,
-    kalshiName: kalshiName, logRatios: logRatios, glStatus: glStatus, kalshiLine: kalshiLine, polyStat: polyStat, buildOddsMap: buildOddsMap, refresh: refreshLineupUI, switchMode: switchMode, mapperRows: mapperRows, guessStat: guessStat };
+    kalshiName: kalshiName, logRatios: logRatios, glStatus: glStatus, glHtml: glHtml, kalshiLine: kalshiLine, polyStat: polyStat, buildOddsMap: buildOddsMap, refresh: refreshLineupUI, switchMode: switchMode, mapperRows: mapperRows, guessStat: guessStat };
 
   loadState();
-  renderLegend(); wire();
+  renderLegend(); wire(); glWire();
   if (S.mode === 'sg'){ var m0 = S.mode; S.mode = 'main'; M = S.modes.main; switchMode(m0); }
   $('poolStatus').textContent = M.players.length ? M.players.length + ' players loaded' + (M.poolName ? ' (' + M.poolName + ')' : '') + '.' : 'No file loaded yet.';
   statusFromState(); populateFilters(); tagPlayers(); renderGames(); refreshLineupUI();
