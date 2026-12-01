@@ -611,6 +611,7 @@
           <button id="loadPropsBtn">Load Unabated props</button>
           <button id="openMapperBtn" title="Assign each Unabated NBA prop type to a stat. Unabated numbers its prop types without saying which is which, so this is a one-time setup.">Map prop types</button>
           <span id="propsStatus" class="src-status"></span>
+          <span class="src-hint" id="glStatus"></span>
         </div>
         <div class="src-row-half">
           <button id="loadPredBtn" title="Loads Kalshi and Polymarket together; the Pred column averages them">Load Prediction props</button>
@@ -728,6 +729,7 @@
   </section>
 </div>
 
+<script src="gamelogs_nba_2026.js" onerror="void 0"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
 <script>
 (function(){
@@ -865,7 +867,7 @@
   // Turn expected stats into FanDuel points. Missing pieces are filled from combo props
   // (PRA - reb - ast, etc.); steals/blocks/turnovers fall back to an estimate.
   // Returns null when points or the reb/ast pair can't be pinned down (source then doesn't count).
-  function buildProjection(m, pos){
+  function buildProjection(m, pos, rt){
     m = Object.assign({}, m);
     var filled = [];
     function fill(k, v, how){ if (m[k] == null && v != null && isFinite(v) && v >= 0){ m[k] = v; filled.push(k + ' from ' + how); } }
@@ -890,16 +892,20 @@
     } else return null;
     var p0 = String(pos || '').split('/')[0];
     var est = [];
+    // Steals+blocks and turnovers as a share of his points/reb/ast value: from his own game logs
+    // when available (rt), otherwise a position average.
+    var rSB = rt ? rt.sb : (EST_STOCKS[p0] || 0.14), rTO = rt ? rt.to : EST_TO;
     var sb;
     if (m.stl != null && m.blk != null) sb = (m.stl + m.blk) * 3;
     else if (m.stocks != null) sb = m.stocks * 3;
-    else if (m.stl != null) { sb = m.stl * 3 + core * ((EST_STOCKS[p0] || 0.14) * 0.35); est.push('blocks'); }
-    else if (m.blk != null) { sb = m.blk * 3 + core * ((EST_STOCKS[p0] || 0.14) * 0.6); est.push('steals'); }
-    else { sb = core * (EST_STOCKS[p0] || 0.14); est.push('steals', 'blocks'); }
-    var tov = m.to != null ? m.to : core * EST_TO;
+    else if (m.stl != null) { sb = m.stl * 3 + core * rSB * (rt && rt.blkShare != null ? rt.blkShare : 0.35); est.push('blocks'); }
+    else if (m.blk != null) { sb = m.blk * 3 + core * rSB * (rt && rt.blkShare != null ? 1 - rt.blkShare : 0.6); est.push('steals'); }
+    else { sb = core * rSB; est.push('steals', 'blocks'); }
+    var tov = m.to != null ? m.to : core * rTO;
     if (m.to == null) est.push('turnovers');
     parts.stocks = sb; parts.to = -tov;
-    return { fp: Math.max(0, core + sb - tov), core: core, parts: parts, means: m, filled: filled, est: est, approx: approx };
+    return { fp: Math.max(0, core + sb - tov), core: core, parts: parts, means: m, filled: filled, est: est, approx: approx,
+             estFrom: est.length ? (rt ? 'his last ' + rt.n + ' games' : 'position average (no game logs yet)') : '' };
   }
 
   function projTooltip(src, label){
@@ -908,9 +914,45 @@
     ['pts', 'reb', 'ast', 'stl', 'blk', 'to', 'pra'].forEach(function(k){ if (m[k] != null) out.push('  ' + STAT_KEYS[k] + ': ' + m[k].toFixed(1)); });
     if (src.approx) out.push('Only a PRA line: points/reb/ast split assumed.');
     if (src.filled.length) out.push('Filled: ' + src.filled.join(', '));
-    if (src.est.length) out.push('Estimated (no usable price): ' + src.est.join(', '));
+    if (src.est.length) out.push('Estimated (no usable price): ' + src.est.join(', ') + ' - rate from ' + (src.estFrom || 'position average'));
     if (src.books) out.push('Books: ' + src.books);
     return out.join('\n');
+  }
+
+  // ═══ Game logs (gamelogs_nba_2026.js, built daily by the GitHub Action) ═══
+  var GL = (typeof NBA_GAMELOGS !== 'undefined') ? NBA_GAMELOGS : null, glIdx = null;
+  var GC = { date: 0, opp: 1, home: 2, start: 3, min: 4, pts: 5, reb: 6, ast: 7, stl: 8, blk: 9, to: 10, fg3m: 11, team: 12 };
+  function glFind(p){
+    if (!GL) return null;
+    if (!glIdx){ glIdx = {}; Object.keys(GL.players).forEach(function(k){ var e = GL.players[k], n = normalizeName(e.n); (glIdx[n] = glIdx[n] || []).push(e); }); }
+    var list = glIdx[normalizeName(p.name)]; if (!list) return null;
+    if (list.length === 1) return list[0];
+    return list.find(function(e){ return normTeam(e.t) === p.team; }) || list[0];
+  }
+  // His steals+blocks (x3) and turnovers as a share of his pts + 1.2 reb + 1.5 ast, recency-weighted
+  // over his last 15 games of 8+ minutes and pulled toward the position average (4 games' worth).
+  function logRatios(p){
+    if (!p) return null;
+    if (p._lr && p._lr.gl === GL) return p._lr.v;
+    var e = glFind(p), v = null;
+    if (e){
+      var g = e.w.filter(function(r){ return r[GC.min] >= 8; }).slice(-15), n = g.length;
+      if (n >= 3){
+        var W = 0, sC = 0, sSB = 0, sTO = 0, sB = 0;
+        g.forEach(function(r, i){ var w = Math.pow(0.9, n - 1 - i); W += w;
+          sC += w * (r[GC.pts] + 1.2 * r[GC.reb] + 1.5 * r[GC.ast]); sSB += w * 3 * (r[GC.stl] + r[GC.blk]); sTO += w * r[GC.to]; sB += w * 3 * r[GC.blk]; });
+        var p0 = p.positions[0], avg = sC / W, K = 4;
+        if (avg > 0) v = { sb: (sSB + K * (EST_STOCKS[p0] || 0.14) * avg) / (sC + K * avg), to: (sTO + K * EST_TO * avg) / (sC + K * avg),
+                           blkShare: sSB > 0 ? sB / sSB : null, n: n };
+      }
+    }
+    p._lr = { gl: GL, v: v };
+    return v;
+  }
+  function glStatus(){
+    if (!GL || !GL.meta) return 'Game logs: not loaded (estimates by position)';
+    var d = GL.meta.through ? new Date(GL.meta.through + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : '?';
+    return 'Game logs: through ' + d + ' (' + GL.meta.players + ' players)';
   }
 
   // ═══ State ═════════════════════════════════════════════════════════
@@ -1197,6 +1239,7 @@
   function setStatus(id, msg){ var el = $(id); if (el) el.textContent = msg; syncMeta(); }
   function syncMeta(){
     var parts = ['propsStatus', 'kalshiStatus', 'polymarketStatus'].map(function(id){ return ($(id) || {}).textContent; }).filter(Boolean);
+    parts.push(glStatus()); if ($('glStatus')) $('glStatus').textContent = glStatus();
     $('dataSourcesMeta').textContent = parts.join(' | ');
   }
   function ago(t){ if (!t) return ''; var m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + 'm ago' : Math.round(m / 60) + 'h ago'; }
@@ -1363,7 +1406,7 @@
         if (best && bd < 0.25) means[stat] = statMeanFromLine(stat, best.pts, best.p);
       });
       var pl = pool[nm];
-      var pj = buildProjection(means, pl ? pl.position : '');
+      var pj = buildProjection(means, pl ? pl.position : '', logRatios(pl));
       if (!pj){ if (Object.keys(means).length) partial++; return; }
       pj.books = books.join(', ');
       out[nm] = pj; kept++;
@@ -1498,7 +1541,7 @@
     var out = {}, kept = 0;
     Object.keys(cands).forEach(function(n){
       if (M.players.length && !pool[n]) return;
-      var pj = buildProjection(ladderMeans(cands[n], pool[n]), pool[n] ? pool[n].position : '');
+      var pj = buildProjection(ladderMeans(cands[n], pool[n]), pool[n] ? pool[n].position : '', logRatios(pool[n]));
       if (pj){ out[n] = pj; kept++; }
     });
     M.kalshi = out; M.loadedAt.kalshi = Date.now();
@@ -1567,7 +1610,7 @@
     var out = {}, kept = 0;
     Object.keys(cands).forEach(function(n){
       if (M.players.length && !pool[n]) return;
-      var pj = buildProjection(ladderMeans(cands[n], pool[n]), pool[n] ? pool[n].position : '');
+      var pj = buildProjection(ladderMeans(cands[n], pool[n]), pool[n] ? pool[n].position : '', logRatios(pool[n]));
       if (pj){ out[n] = pj; kept++; }
     });
     M.poly = out; M.loadedAt.poly = Date.now();
@@ -2015,7 +2058,7 @@
   window.NBASlateIQ = { statMeanFromLine: statMeanFromLine, buildProjection: buildProjection, parseCsvText: parseCsvText, loadPool: loadPool,
     optimize: optimize, bulkGenerate: bulkGenerate, state: function(){ return S; }, mode: function(){ return M; }, proj: proj, slots: slots, byId: function(){ return byId; },
     computeUnabated: computeUnabated, setRawUnabated: function(r){ rawUnabated = r; }, setBtMap: function(m){ btMap = m; }, ladderMeans: ladderMeans,
-    kalshiName: kalshiName, kalshiLine: kalshiLine, polyStat: polyStat, buildOddsMap: buildOddsMap, refresh: refreshLineupUI, switchMode: switchMode, mapperRows: mapperRows, guessStat: guessStat };
+    kalshiName: kalshiName, logRatios: logRatios, glStatus: glStatus, kalshiLine: kalshiLine, polyStat: polyStat, buildOddsMap: buildOddsMap, refresh: refreshLineupUI, switchMode: switchMode, mapperRows: mapperRows, guessStat: guessStat };
 
   loadState();
   renderLegend(); wire();
