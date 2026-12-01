@@ -1,0 +1,2015 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NBA Slate IQ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#12181F;
+    --panel:#1B2430;
+    --panel-2:#212C3A;
+    --line:#2C3A49;
+    --chalk:#EDEAE0;
+    --muted:#8A93A3;
+    --gold:#C9A227;
+    --green:#4F9D6E;
+    --teal:#3E8E93;
+    --violet:#8A7FD6;
+    --blue:#4A7FBF;
+    --amber:#D3A23F;
+    --brick:#B5533C;
+    --green-bg:#1A2E24;
+    --teal-bg:#152A2C;
+    --blue-bg:#182338;
+    --amber-bg:#2E2818;
+    --brick-bg:#2E1B15;
+    --gray-bg:#232B33;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:var(--ink);
+    color:var(--chalk);
+    font-family:'Inter',system-ui,sans-serif;
+    line-height:1.5;
+    padding:32px 20px 80px;
+  }
+  .wrap{max-width:min(1680px,98vw);margin:0 auto;}
+  .mono{font-family:'IBM Plex Mono',ui-monospace,monospace;}
+  h1,h2,h3{font-family:'Oswald',sans-serif;font-weight:600;letter-spacing:0.02em;margin:0;}
+  .masthead{
+    display:flex;align-items:flex-end;justify-content:space-between;
+    border-bottom:3px solid var(--gold);
+    padding-bottom:16px;margin-bottom:28px;flex-wrap:wrap;gap:12px;
+  }
+  .masthead h1{font-size:30px;text-transform:uppercase;letter-spacing:0.06em;}
+  .masthead .tag{color:var(--gold);font-size:13px;text-transform:uppercase;letter-spacing:0.12em;margin-top:4px;}
+  .head-actions{display:flex;gap:8px;align-items:center;}
+  button{
+    font-family:'Inter',sans-serif;font-size:13px;font-weight:500;
+    background:var(--panel-2);color:var(--chalk);border:1px solid var(--line);
+    border-radius:6px;padding:8px 14px;cursor:pointer;
+  }
+  button:hover{border-color:var(--gold);}
+  button.primary{background:var(--gold);color:#231a05;border-color:var(--gold);font-weight:600;}
+  button.primary:hover{filter:brightness(1.08);}
+  input,select{
+    font-family:'IBM Plex Mono',monospace;font-size:13px;
+    background:var(--ink);color:var(--chalk);border:1px solid var(--line);
+    border-radius:6px;padding:8px 10px;
+  }
+  input[type=number]{-moz-appearance:textfield;}
+  input[type=number]::-webkit-outer-spin-button,
+  input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}
+  input:focus,select:focus{outline:none;border-color:var(--gold);}
+  section{margin-bottom:36px;}
+  .section-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px;}
+  .section-head h2{font-size:18px;text-transform:uppercase;letter-spacing:0.05em;}
+  .section-head .sub{color:var(--muted);font-size:13px;}
+  .section-toggle{display:inline-block;cursor:pointer;font-size:12px;color:var(--muted);margin-right:6px;transition:transform 0.15s;}
+  section.collapsed > *:not(.section-head){display:none !important;}
+  section.collapsed .section-toggle{transform:rotate(-90deg);}
+
+  .add-game-row{
+    display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;
+    background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    padding:14px 16px;margin-bottom:16px;
+  }
+  .field{display:flex;flex-direction:column;gap:4px;}
+  .field label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;}
+  .field input, .field select{width:100px;}
+  .field input.team{width:70px;text-transform:uppercase;}
+
+  .games-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(max(260px,calc((100% - 56px) / 5)),1fr));gap:14px;align-items:start;}
+  .game-card{
+    background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    padding:0;position:relative;perspective:1100px;cursor:pointer;
+  }
+  .game-card .flip-inner{position:relative;transform-style:preserve-3d;transition:transform .5s ease;}
+  .game-card.flipped .flip-inner{transform:rotateY(180deg);}
+  .game-card .face{padding:14px 16px 16px;backface-visibility:hidden;-webkit-backface-visibility:hidden;}
+  .game-card .face-back{position:absolute;inset:0;transform:rotateY(180deg);overflow:hidden;}
+  .game-card:not(.flipped) .face-back{pointer-events:none;}
+  .game-card.flipped .face-front{pointer-events:none;}
+  .game-card .flip-btn{
+    position:absolute;top:10px;right:34px;background:none;border:none;color:var(--muted);
+    font-size:13px;line-height:1;padding:2px 6px;cursor:pointer;
+  }
+  .game-card .flip-btn:hover{color:var(--gold);}
+  .game-card .face-back{padding:12px 14px;}
+  .mu-wrap{display:flex;flex-direction:column;height:100%;min-height:0;}
+  .mu-head{font-family:'Oswald',sans-serif;font-size:15px;letter-spacing:.02em;display:flex;justify-content:space-between;align-items:baseline;}
+  .mu-head .hint{font-family:'Inter',sans-serif;font-size:10px;color:var(--muted);letter-spacing:0;}
+  .mu-rec{font-size:10.5px;color:var(--muted);margin:1px 0 7px;line-height:1.35;}
+  .mu-syn{flex:1 1 auto;min-height:0;overflow-y:auto;background:var(--ink);border-radius:6px;padding:6px 8px;margin-bottom:8px;font-size:11.5px;line-height:1.35;}
+  .mu-syn .ln{display:grid;grid-template-columns:42px 1fr;gap:6px;margin-bottom:3px;}
+  .mu-syn .ln:last-child{margin-bottom:0;}
+  .mu-syn .k{font-size:9.5px;text-transform:uppercase;letter-spacing:.06em;padding-top:2px;}
+  .mu-syn .k-lean{color:var(--teal);} .mu-syn .k-watch{color:var(--brick);} .mu-syn .k-script{color:var(--gold);} .mu-syn .k-top{color:var(--muted);}
+  .mu-syn .sub2{display:block;}
+  .mu-syn .gr-para{font-size:11.5px;line-height:1.45;color:var(--chalk);margin-bottom:6px;}
+  .mu-syn .gr-spot-h{font-size:9.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--teal);margin:4px 0 3px;}
+  .mu-syn .gr-stack{font-size:11px;margin-top:5px;padding-top:5px;border-top:1px solid var(--line);}
+  .mu-syn .gr-pl{font-size:11px;line-height:1.35;margin-bottom:2px;}
+  .mu-syn .gr-pos{font-size:9.5px;color:var(--muted);border:1px solid var(--line);border-radius:3px;padding:0 3px;margin-right:5px;}
+  .mu-syn .gr-meta{color:var(--muted);font-size:10.5px;}
+  .mu-grid{display:grid;grid-template-columns:64px 1fr 1fr;column-gap:8px;row-gap:3px;align-items:center;flex:0 0 auto;}
+  .mu-colh{font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--gold);}
+  .mu-lbl{font-size:11px;color:var(--muted);}
+  .mu-lbl.strong{color:var(--chalk);font-weight:600;}
+  .mu-cell{display:flex;align-items:center;gap:5px;}
+  .mu-track{position:relative;flex:1;height:8px;background:var(--ink);border-radius:4px;overflow:hidden;}
+  .mu-mid{position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--line);}
+  .mu-fill{position:absolute;top:0;bottom:0;border-radius:4px;}
+  .mu-fill.pos{background:var(--teal);} .mu-fill.neg{background:var(--brick);}
+  .mu-num{width:26px;text-align:right;font-size:11px;}
+  .mu-num.pos{color:var(--teal);} .mu-num.neg{color:var(--brick);} .mu-num.strong{font-weight:700;}
+  .mu-empty{font-size:12px;color:var(--muted);padding:14px 0;}
+  .mu-bd{flex:0 0 auto;margin-top:9px;padding-top:7px;border-top:1px solid var(--line);}
+  .mu-bd-h{font-size:9.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:4px;}
+  .mu-bd-grid{display:grid;grid-template-columns:64px 1fr 1fr;column-gap:8px;row-gap:4px;align-items:start;font-size:10.5px;line-height:1.3;}
+  .mu-bd-grid .l{color:var(--muted);font-size:10.5px;}
+  .mu-bd-grid .v{color:var(--chalk);min-width:0;}
+  .mu-bd-grid .v span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .mu-bd-grid .v .dim{color:var(--muted);}
+  .mu-bd-grid .v b{font-weight:600;}
+  .mu-legend{font-size:10px;color:var(--muted);margin-top:7px;line-height:1.35;flex:0 0 auto;}
+  @media (prefers-reduced-motion:reduce){ .game-card .flip-inner{transition:none;} }
+  .game-card .remove{
+    position:absolute;top:10px;right:10px;background:none;border:none;color:var(--muted);
+    font-size:16px;line-height:1;padding:2px 6px;cursor:pointer;
+  }
+  .game-card .remove:hover{color:var(--brick);}
+  .matchup{font-family:'Oswald',sans-serif;font-size:17px;letter-spacing:0.02em;margin-bottom:2px;}
+  .matchup .at{color:var(--muted);font-weight:400;margin:0 4px;}
+  .vegas-line{color:var(--muted);font-size:12px;margin-bottom:12px;}
+  .bar-row{display:flex;align-items:center;gap:8px;margin-bottom:6px;}
+  .bar-team{width:38px;font-size:12px;color:var(--muted);flex-shrink:0;}
+  .bar-track{flex:1;background:var(--ink);border-radius:4px;height:16px;overflow:hidden;}
+  .bar-fill{height:100%;border-radius:4px;}
+  .bar-val{width:38px;text-align:right;font-size:12px;flex-shrink:0;}
+  .tag-pill{
+    display:block;margin-top:6px;font-size:11px;font-weight:600;
+    text-transform:uppercase;letter-spacing:0.05em;padding:4px 10px;border-radius:20px;
+  }
+
+  .legend{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px;}
+  .legend-item{
+    display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);
+    background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;
+  }
+  .legend-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;}
+
+  .dropzone{
+    border:2px dashed var(--line);border-radius:10px;padding:28px;text-align:center;
+    color:var(--muted);cursor:pointer;background:var(--panel);
+  }
+  .dropzone.over{border-color:var(--gold);color:var(--gold);}
+  .dropzone strong{color:var(--chalk);}
+  .pool-status{font-size:13px;color:var(--muted);margin-top:8px;}
+
+  .src-panel{
+    background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    padding:4px 16px;margin-top:12px;
+  }
+  .src-panel + .src-panel{margin-top:8px;}
+  .src-panel summary{
+    list-style:none;cursor:pointer;padding:10px 0;display:flex;align-items:center;gap:8px;
+    font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;user-select:none;
+  }
+  .src-panel summary::-webkit-details-marker{display:none;}
+  .src-panel summary::before{content:'\25B8';display:inline-block;transition:transform 0.15s;color:var(--muted);}
+  .src-panel[open] summary::before{transform:rotate(90deg);}
+  .src-panel summary .src-panel-meta{color:var(--chalk);font-size:12px;text-transform:none;letter-spacing:0;margin-left:auto;font-weight:400;}
+  .src-panel[open] summary .src-panel-meta{display:none;}
+  .src-row{
+    display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+    padding:10px 0;border-top:1px solid var(--line);
+  }
+  .src-row:first-of-type{border-top:1px solid var(--line);}
+  .src-row-pair{
+    display:flex;align-items:flex-start;gap:24px;flex-wrap:wrap;
+    padding:10px 0;border-top:1px solid var(--line);
+  }
+  .src-row-half{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1 1 260px;min-width:220px;}
+  /* Polymarket paused (2026-10-02): its proxy's GetPlayerProps call can't
+     reliably be matched to the real polymarket.us request shape yet (see
+     the investigation comments around fetchPolymarketProjections), so its
+     controls and live table columns are hidden rather than deleted - flip
+     this single rule off (or delete it) to bring it all back once that's
+     sorted out. Nothing underneath was removed: the fetch function, state
+     persistence, and accuracy-log/export columns are untouched. */
+  .polymkt-col,.polymkt-row{display:none !important;}
+  /* Kalshi and Polymarket share one load button now, so label each status line. */
+  #kalshiStatus:not(:empty)::before{content:'Kalshi: ';opacity:.65;}
+  #polymarketStatus:not(:empty)::before{content:'Polymarket: ';opacity:.65;}
+  /* Defense-only view: Team total, Kalshi, Opp and Role are all empty/unused for a D/ST. */
+  #poolTable.hide-team-total th[data-key="teamImplied"], #poolTable.hide-team-total td.tt-cell,
+  #poolTable.hide-team-total th[data-key="prediction"], #poolTable.hide-team-total th[data-key="model"], #poolTable.hide-team-total th[data-key="opp"], #poolTable.hide-team-total th[data-key="role"],
+  /* td positions: Kalshi = 7, Model = 9, Opp = 15, Role = 16 (update if columns are added/reordered) */
+  #poolTable.hide-team-total tbody td:nth-child(7), #poolTable.hide-team-total tbody td:nth-child(9), #poolTable.hide-team-total tbody td:nth-child(15), #poolTable.hide-team-total tbody td:nth-child(16){display:none;}
+  /* Opp total + Sprd only matter for defenses: shown only in the DEF view. td positions: Opp total = 12, Sprd = 13 */
+  #poolTable.hide-def-cols th[data-key="oppImplied"], #poolTable.hide-def-cols th[data-key="teamSpread"],
+  #poolTable.hide-def-cols tbody td:nth-child(12), #poolTable.hide-def-cols tbody td:nth-child(13){display:none;}
+  .src-row-label{font-size:11px;color:var(--muted);white-space:nowrap;text-transform:uppercase;letter-spacing:.05em;min-width:0;}
+  .src-row input[type=text],.src-row-half input[type=text]{flex:1;min-width:140px;font-size:12px;}
+  .src-row .src-status,.src-row-half .src-status{font-size:12px;color:var(--muted);white-space:nowrap;}
+  .src-row .src-hint,.src-row-half .src-hint{font-size:11px;color:var(--muted);flex-basis:100%;}
+  .src-gear{
+    cursor:pointer;color:var(--muted);font-size:13px;background:none;border:1px solid var(--line);
+    border-radius:6px;width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;
+    padding:0;flex-shrink:0;
+  }
+  .src-gear:hover{color:var(--chalk);}
+  .src-url-wrap{display:none;flex-basis:100%;gap:8px;align-items:center;padding-top:2px;}
+  .src-url-wrap.open{display:flex;}
+
+  .lineup-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin-bottom:10px;}
+  .lineup-bar button{padding:8px 12px;}
+  .bar-divider{width:1px;align-self:stretch;background:var(--line);}
+  .bar-group-label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;white-space:nowrap;}
+  .field-inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+  .lc-scroll{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px;margin-bottom:20px;}
+  .lc-card{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;}
+  .lc-card.lc-best{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold);}
+  .lc-best .lc-card-hdr{background:linear-gradient(90deg, var(--amber-bg), var(--panel-2));}
+  .lc-best-badge{font-size:10px;text-transform:uppercase;letter-spacing:0.05em;color:var(--gold);font-weight:700;margin-left:6px;}
+  .lc-card-hdr{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:var(--panel-2);border-bottom:1px solid var(--line);font-size:12px;}
+  .lc-construction{padding:8px 10px 6px;border-bottom:1px solid var(--line);box-sizing:border-box;}
+  .cs-row{display:flex;align-items:center;gap:6px;min-height:21px;font-size:12px;}
+  .cs-k{width:34px;flex-shrink:0;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);}
+  .cs-team{font-size:11px;font-weight:700;padding:1px 8px;border-radius:9px;flex-shrink:0;}
+  .cs-team-bb{color:var(--amber);background:var(--amber-bg);}
+  .cs-stack{font-size:12px;font-weight:700;padding:2px 9px;border-radius:10px;}
+  .cs-names{color:var(--chalk);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
+  .cs-names b{font-weight:700;}
+  .cs-none{color:var(--muted);font-size:11px;font-style:italic;}
+  .cs-num{width:16px;height:16px;border-radius:50%;background:var(--teal-bg);color:var(--teal);font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;}
+  .cs-more{color:var(--muted);font-size:11px;font-style:italic;cursor:help;text-decoration:underline dotted;}
+  .cs-num-off{background:var(--panel-2);color:var(--muted);}
+  .cs-kind{font-size:9px;font-weight:700;color:var(--teal);text-transform:uppercase;letter-spacing:0.03em;margin-right:3px;}
+  .lc-name{display:flex;align-items:center;gap:4px;min-width:0;}
+  [data-gl]{cursor:help;}
+  #glTip{position:fixed;z-index:9999;display:none;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.45);padding:10px 12px;font-size:12px;color:var(--chalk);max-width:92vw;}
+  #glTip .gl-h{display:flex;justify-content:space-between;gap:16px;margin-bottom:6px;}
+  #glTip .gl-h b{font-size:13px;}
+  #glTip .gl-h span{color:var(--muted);font-size:11px;}
+  #glTip table{border-collapse:collapse;font-variant-numeric:tabular-nums;}
+  #glTip th{font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:2px 8px;text-align:right;border-bottom:1px solid var(--line);}
+  #glTip td{padding:2px 8px;text-align:right;white-space:nowrap;}
+  #glTip th:first-child,#glTip td:first-child,#glTip th:nth-child(2),#glTip td:nth-child(2){text-align:left;}
+  #glTip .gl-usage{margin-top:8px;padding-top:7px;border-top:1px solid var(--line);}
+  #glTip .gl-ut{font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:5px;}
+  #glTip .gl-ug{display:grid;grid-template-columns:repeat(3,minmax(92px,1fr));gap:6px 14px;}
+  #glTip .gl-uc{display:flex;flex-direction:column;}
+  #glTip .gl-uc span{font-size:10px;color:var(--muted);}
+  #glTip .gl-uc b{font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;}
+  #glTip .gl-uc.ug2 b{color:#5fd08a;} #glTip .gl-uc.ug1 b{color:#a3d9b5;} #glTip .gl-uc.ur1 b{color:#e6a595;} #glTip .gl-uc.ur2 b{color:#f27a63;}
+  #glTip .gl-leg{margin-top:6px;font-size:10px;color:var(--muted);display:flex;align-items:center;gap:3px;}
+  #glTip .gl-leg i{display:inline-block;width:9px;height:9px;border-radius:2px;} #glTip .gl-leg i.ug2{background:#5fd08a;} #glTip .gl-leg i.ug1{background:#a3d9b5;} #glTip .gl-leg i.ur1{background:#e6a595;} #glTip .gl-leg i.ur2{background:#f27a63;margin-right:4px;}
+  #glTip .gl-xtd{margin-top:7px;padding-top:6px;border-top:1px dashed var(--line);font-size:11px;color:var(--muted);display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;}
+  #glTip .gl-xtd b{color:var(--text,inherit);font-variant-numeric:tabular-nums;}
+  #glTip .gl-xtd .xt{font-weight:700;font-size:10px;text-transform:uppercase;letter-spacing:.04em;padding:1px 6px;border-radius:8px;}
+  #glTip .gl-xtd .xt.due{background:rgba(46,157,91,.18);color:#2e9d5b;}
+  #glTip .gl-xtd .xt.hot{background:rgba(224,140,30,.18);color:#d9822b;}
+  #glTip tr.gl-off td{color:var(--muted);}
+  #glTip tr.gl-avg td{border-top:1px solid var(--line);font-weight:700;color:var(--gold);}
+  #glTip td.gl-fp{color:var(--gold);font-weight:700;}
+  .lc-nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
+  .mk{flex-shrink:0;font-size:9px;font-weight:700;border-radius:8px;padding:0 5px;line-height:15px;}
+  .mk-s{color:var(--teal);background:var(--teal-bg);}
+  .mk-b{color:var(--amber);background:var(--amber-bg);}
+  .mk-n{color:var(--teal);background:var(--teal-bg);min-width:15px;text-align:center;padding:0 3px;}
+  .lc-warn{color:var(--brick);margin-left:6px;cursor:help;}
+  .lc-actual-line{font-size:11px;color:var(--muted);padding:5px 10px;border-bottom:1px solid var(--line);background:var(--panel-2);}
+  .lc-actual-line strong{color:var(--gold);font-weight:700;}
+  .lc-card-hdr .lc-idx{font-weight:700;color:var(--chalk);}
+  .lc-card-hdr .lc-salary{color:var(--muted);}
+  .lc-card-hdr .lc-proj{color:var(--gold);font-weight:700;}
+  .lc-row{display:grid;grid-template-columns:32px 1fr 44px;gap:6px;align-items:center;padding:5px 10px;font-size:12px;border-bottom:1px solid var(--line);}
+  .lc-row:last-child{border-bottom:none;}
+  .lc-pos{font-size:10px;font-weight:700;color:var(--muted);text-align:center;padding:3px 0;border-radius:6px;}
+  .lc-pos.pos-QB{color:#E58A74;background:var(--brick-bg);}
+  .lc-pos.pos-RB{color:var(--green);background:var(--green-bg);}
+  .lc-pos.pos-WR{color:#7FB0EA;background:var(--blue-bg);}
+  .lc-pos.pos-TE{color:var(--amber);background:var(--amber-bg);}
+  .lc-pos.pos-FLEX{color:var(--violet);background:#221F36;}
+  .lc-pos.pos-DEF{color:#B4BCC8;background:var(--gray-bg);}
+  .lc-name{color:var(--chalk);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .lc-sub{font-size:10px;color:var(--muted);}
+  .lc-proj-val{text-align:right;color:var(--chalk);font-variant-numeric:tabular-nums;}
+  .lc-empty{color:var(--muted);border:1px dashed var(--line);border-radius:6px;padding:3px 8px;text-align:center;font-size:11px;}
+  .lc-card{cursor:pointer;}
+  .lc-active{border-color:var(--gold);}
+  .lc-rm{margin-left:6px;opacity:.5;cursor:pointer;}
+  .lc-rm:hover{opacity:1;color:#c00;}
+  .lineup-stat{display:flex;flex-direction:column;gap:2px;}
+  .lineup-stat .label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;}
+  .lineup-stat .val{font-family:'Oswald',sans-serif;font-size:19px;font-weight:600;letter-spacing:0.01em;}
+  .lineup-stat .val.over{color:var(--brick);}
+  .val-input{background:none;border:none;border-bottom:2px solid var(--line);border-radius:0;padding:0 0 2px;width:88px;color:var(--chalk);}
+  .val-input:focus{border-bottom-color:var(--gold);}
+  .lineup-actions{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap;}
+  .lineup-msg{font-size:12px;color:var(--amber);min-height:0;margin-bottom:4px;}
+  .construction-badge{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:4px;min-height:0;}
+  .construction-badge .cb-main{font-size:12px;font-weight:600;padding:3px 10px;border-radius:12px;white-space:nowrap;}
+  .construction-badge .cb-note{font-size:11px;color:var(--muted);}
+  .stack-settings{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:10px;padding:10px 14px;background:var(--panel);border:1px solid var(--line);border-radius:10px;}
+  .stack-settings select{background:var(--panel-2);color:var(--chalk);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px;}
+  .stack-chk{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--chalk);cursor:pointer;}
+  .stack-chk input{accent-color:var(--teal);}
+  .sec-details{position:relative;font-size:12px;align-self:flex-end;}
+  .sec-details summary{cursor:pointer;list-style:none;color:var(--muted);padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);}
+  .sec-details summary::-webkit-details-marker{display:none;}
+  .sec-details[open] summary{color:var(--gold);border-color:var(--gold);}
+  .sec-list{position:absolute;z-index:40;top:100%;left:0;margin-top:4px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-width:270px;box-shadow:0 8px 24px rgba(0,0,0,.45);}
+  .sec-list label{display:flex;align-items:center;gap:7px;padding:3px 0;font-size:12px;color:var(--chalk);cursor:pointer;}
+  .sec-list label input{accent-color:var(--teal);}
+  .sec-list .sec-sep{border-top:1px solid var(--line);margin:6px 0 4px;}
+  .slots-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:8px;}
+  .slot-card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:70px;position:relative;}
+  .slot-card.filled{border-color:var(--gold);}
+  .slot-card.mvp-slot{border-color:var(--primary,#1a73e8);border-width:2px;}
+  .slot-card.mvp-slot .slot-key{color:var(--primary,#1a73e8);font-size:13px;}
+  .slot-card.mvp-slot.filled{border-color:var(--gold);}
+  .slot-key{font-family:'Oswald',sans-serif;font-size:12px;color:var(--gold);letter-spacing:0.06em;margin-bottom:4px;}
+  .slot-empty{color:var(--muted);font-size:13px;}
+  .slot-name{font-size:13px;font-weight:500;padding-right:16px;}
+  .slot-meta{font-size:11px;color:var(--muted);margin-top:2px;}
+  .slot-remove{position:absolute;top:8px;right:8px;background:none;border:none;color:var(--muted);cursor:pointer;font-size:14px;padding:0 4px;}
+  .slot-remove:hover{color:var(--brick);}
+  .row-btn{font-size:11px;padding:4px 9px;border-radius:5px;}
+  .row-btn.add{border-color:var(--green);color:var(--green);}
+  .row-btn.add:hover{background:var(--green-bg);}
+  .row-tag-inlineup{font-size:11px;color:var(--gold);display:flex;align-items:center;gap:6px;white-space:nowrap;}
+  .row-tag-full{font-size:11px;color:var(--muted);}
+
+  .filters{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0;align-items:center;}
+  .filters input[type=text]{width:200px;}
+
+  table{width:100%;border-collapse:collapse;font-size:13px;}
+  th,td{padding:9px 10px;text-align:center;border-bottom:1px solid var(--line);}
+  th[data-key="name"]{text-align:left;}
+  th{
+    font-family:'Inter',sans-serif;font-size:11px;text-transform:uppercase;letter-spacing:0.05em;
+    color:var(--muted);cursor:pointer;user-select:none;white-space:nowrap;
+  }
+  th:hover{color:var(--chalk);}
+  th.sorted{color:var(--gold);}
+  td.num{font-family:'IBM Plex Mono',monospace;}
+  tr:hover td{background:var(--panel-2);}
+  .pos-pill{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--muted);}
+  .empty{color:var(--muted);font-size:13px;padding:20px 0;text-align:center;}
+  .row-count{color:var(--muted);font-size:12px;}
+
+  /* Tier styles */
+  .tp-tier-group { margin-bottom:10px; }
+  .tp-tier-header { display:flex; align-items:center; gap:8px; margin-bottom:5px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.5px; color:var(--muted); }
+  .tp-tier-badge { width:20px; height:20px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; color:#fff; flex-shrink:0; }
+  .tp-tier-badge.t1 { background:#2e7d32; }
+  .tp-tier-badge.t2 { background:#1a73e8; }
+  .tp-tier-badge.t3 { background:#e65100; }
+  .tp-tier-badge.t0 { background:#aaa; }
+  .tp-tier-btns { display:flex; gap:3px; justify-content:center; }
+  .tp-tier-btn { width:22px; height:22px; border-radius:50%; border:2px solid #ddd; background:#fff; cursor:pointer; font-size:10px; font-weight:700; color:#999; display:flex; align-items:center; justify-content:center; }
+  .tp-tier-btn.active-t1 { border-color:#2e7d32; background:#2e7d32; color:#fff; }
+  .tp-tier-btn.active-t2 { border-color:#1a73e8; background:#1a73e8; color:#fff; }
+  .tp-tier-btn.active-t3 { border-color:#e65100; background:#e65100; color:#fff; }
+  /* line-edit */
+  .line-edit{font-size:12px;padding:2px 4px;border:1px solid transparent;border-radius:4px;background:transparent;color:inherit;font-family:inherit;width:52px;}
+  .line-edit.wide{width:62px;}
+  .line-edit:hover,.line-edit:focus{border-color:var(--muted);background:var(--gray-bg,#f5f5f5);outline:none;}
+  select.line-edit{width:auto;cursor:pointer;}
+  /* Star button */
+  .tp-add-btn{font-size:11px;padding:2px 8px;border-radius:12px;border:1px solid var(--primary,#1a73e8);color:var(--primary,#1a73e8);background:transparent;cursor:pointer;white-space:nowrap;}
+  .tp-add-btn:hover{background:var(--primary,#1a73e8);color:#fff;}
+  .tp-add-btn.in-tp{background:var(--green-bg);border-color:var(--green);color:var(--green);}
+  /* lu-tabs */
+  .lu-tabs{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px;}
+  .lu-tab{padding:4px 14px;border-radius:20px;border:1px solid var(--muted);background:transparent;cursor:pointer;font-size:12px;font-weight:600;color:var(--muted);}
+  .lu-tab.active{background:var(--gold);color:#231a05;border-color:var(--gold);}
+  .lu-tab-add{padding:4px 10px;border-radius:20px;border:1px dashed var(--muted);background:transparent;cursor:pointer;font-size:12px;color:var(--muted);}
+  .lu-tab-add:hover{border-color:var(--gold);color:var(--gold);}
+  .lu-tab-rm{margin-left:4px;font-size:13px;opacity:.5;cursor:pointer;vertical-align:middle;}
+  .lu-tab-rm:hover{opacity:1;color:#c00;}
+  /* tp-add-lu */
+  .tp-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;}
+  .tp-tab{padding:4px 14px;border-radius:20px;border:1px solid var(--line);background:transparent;cursor:pointer;font-size:12px;font-weight:600;color:var(--muted);}
+  .tp-tab.active{background:var(--primary,#1a73e8);color:#fff;border-color:var(--primary,#1a73e8);}
+  .tp-tab:hover{border-color:var(--primary,#1a73e8);color:var(--primary,#1a73e8);}
+  .tp-table{width:100%;border-collapse:collapse;margin-bottom:8px;font-size:13px;}
+  .tp-tier-hdr-row td{padding:8px 10px 4px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);background:var(--panel-2);text-align:left;}  .tp-tier-hdr-row .tp-tier-badge{display:inline-flex;width:18px;height:18px;font-size:10px;align-items:center;justify-content:center;border-radius:50%;margin-right:6px;vertical-align:middle;}
+  .tp-table thead th{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;padding:4px 8px;text-align:center;border-bottom:1px solid var(--line);white-space:nowrap;}
+  .tp-table thead th:nth-child(3){text-align:left;}
+  .tp-card td{padding:6px 8px;text-align:center;vertical-align:middle;white-space:nowrap;border-bottom:1px solid var(--line);}
+  .tp-card td.tp-name{text-align:left;font-weight:600;}
+  .tp-card td:first-child,.tp-card td:nth-child(2){text-align:center;}
+  .tp-card{background:var(--panel);font-size:13px;}
+  .tp-card .tp-pos{font-size:10px;font-weight:700;background:var(--primary,#1a73e8);color:#fff;padding:1px 4px;border-radius:3px;display:inline-block;min-width:28px;text-align:center;}
+  .tp-card .tp-name{font-weight:600;white-space:nowrap;}
+  .tp-card td.tp-team{color:var(--muted);font-size:12px;}
+  .tp-card .tp-implied{color:var(--muted);font-size:12px;width:52px;flex-shrink:0;font-family:'IBM Plex Mono',monospace;}
+  .tp-card .tp-tag{font-size:10px;padding:2px 7px;border-radius:10px;white-space:nowrap;width:110px;flex-shrink:0;text-align:center;}
+  .tp-card .tp-sal{color:var(--muted);font-size:12px;}
+  .tp-col-header{display:flex;align-items:center;gap:8px;padding:2px 10px 4px;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;border-bottom:1px solid var(--line);margin-bottom:2px;}
+  .wx{font-size:14px;cursor:help;margin-left:4px;vertical-align:middle;}
+  .tp-grip{cursor:grab;color:var(--muted);font-size:16px;padding:0 4px;margin-right:12px;user-select:none;letter-spacing:-3px;display:inline-block;vertical-align:middle;}
+  .tp-grip:hover{color:var(--gold);}
+  .tp-card.tp-dragging{opacity:.4;}
+  .tp-card.tp-over-top td{border-top:2px solid var(--gold);}
+  .tp-card.tp-over-bot td{border-bottom:2px solid var(--gold);}
+  .tp-rank-num{font-size:11px;color:var(--muted);width:22px;text-align:right;font-family:'IBM Plex Mono',monospace;flex-shrink:0;margin-right:4px;}
+  .tp-card .tp-rank-btn{background:none;border:none;cursor:pointer;color:var(--muted);font-size:13px;padding:0 1px;flex-shrink:0;width:14px;}
+  .tp-card .tp-rank-btn:hover{color:var(--gold);}
+  .tp-rank-num{font-size:11px;color:var(--muted);min-width:22px;text-align:right;font-family:'IBM Plex Mono',monospace;}
+  .tp-card .tp-pos{font-size:10px;font-weight:700;background:var(--primary,#1a73e8);color:#fff;padding:1px 4px;border-radius:3px;flex-shrink:0;}
+  .tp-card .tp-name{font-weight:600;white-space:nowrap;flex:1;}
+  .tp-card .tp-rm{background:none;border:none;cursor:pointer;color:var(--muted);font-size:14px;padding:0 2px;flex-shrink:0;}
+  .tp-card .tp-rm:hover{color:var(--brick);}
+  .tp-rank-btn{background:none;border:none;cursor:pointer;color:var(--muted);font-size:16px;line-height:1;padding:0 1px;flex-shrink:0;}
+  .tp-rank-btn:hover{color:var(--gold);}
+  .tp-list{display:flex;flex-direction:column;gap:4px;min-height:40px;}
+  .tp-card .tp-add-lu{font-size:11px;padding:1px 7px;border-radius:10px;flex-shrink:0;border:1px solid var(--primary,#1a73e8);color:var(--primary,#1a73e8);background:transparent;cursor:pointer;white-space:nowrap;}
+  .tp-card .tp-add-lu.full-lu{border-color:var(--muted);color:var(--muted);cursor:default;}
+  .tp-card .tp-add-lu:hover{background:var(--primary,#1a73e8);color:#fff;}
+  .tp-card .tp-add-lu.in-lu{border-color:#2e7d32;color:#2e7d32;}
+  /* ── Props tab ───────────────────────── */
+  .pp-bar{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:12px;color:var(--muted);margin:8px 0 12px;}
+  .pp-bar b{color:var(--chalk);}
+  .pp-controls{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end;margin-bottom:10px;}
+  .pp-controls .field{display:flex;flex-direction:column;gap:4px;}
+  .pp-controls input[type=number]{width:74px;}
+  .pp-controls input[type=text]{width:150px;}
+  .pp-books{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;margin:6px 0 12px;padding:8px 10px;background:var(--panel);border:1px solid var(--line);border-radius:8px;}
+  .pp-chk{display:inline-flex;align-items:center;gap:5px;cursor:pointer;}
+  .pp-bookgrp{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;width:100%;}
+  .pp-grplabel{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);min-width:150px;}
+  .pp-chk input{padding:0;}
+  .pp-dim{color:var(--muted);font-size:11px;}
+  .pp-note{font-size:12px;color:var(--muted);line-height:1.5;margin:8px 0 14px;}
+  .pp-note summary{cursor:pointer;color:var(--gold);}
+  .pp-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px;max-height:640px;overflow-y:auto;}
+  .pp-table{width:100%;border-collapse:collapse;font-size:12.5px;}
+  .pp-table th{position:sticky;top:0;background:var(--panel-2);font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:7px 8px;text-align:center;white-space:nowrap;cursor:default;border-bottom:1px solid var(--line);}
+  .pp-table th[data-sort]{cursor:pointer;}
+  .pp-table td{padding:6px 8px;text-align:center;white-space:nowrap;border-bottom:1px solid var(--line);font-family:'IBM Plex Mono',monospace;}
+  .pp-table td.pp-l{text-align:left;font-family:'Inter',sans-serif;font-weight:500;}
+  .pp-table tr.pp-hot td{background:rgba(79,157,110,.10);}
+  .pp-edge{font-weight:700;color:var(--green);}
+  .pp-edge.pp-neg{color:var(--muted);}
+  .pp-side{padding:1px 7px;border-radius:10px;font-size:11px;}
+  .pp-yes{background:var(--green-bg);color:var(--green);}
+  .pp-no{background:var(--brick-bg);color:#e08a73;}
+  .pp-mode{font-family:'Inter',sans-serif !important;font-size:11px;}
+  .pp-extrap{color:#e0a43a;}
+  .pp-fit,.pp-interp{color:var(--chalk);}
+  .pp-direct{color:var(--green);}
+  .pp-empty{padding:26px;text-align:center;color:var(--muted);font-size:13px;}
+  .pp-log,.pp-res,.pp-del{font-size:11px;padding:2px 8px;margin-right:3px;}
+  #propsView h3{font-size:16px;text-transform:uppercase;letter-spacing:.05em;margin:26px 0 6px;}
+  /* ── Mode Toggle ───────────────────────── */
+  .mode-toggle{display:flex;border-radius:8px;overflow:hidden;border:1px solid var(--line);}
+  .mode-btn{padding:6px 18px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;
+            background:transparent;border:none;cursor:pointer;color:var(--muted);}
+  .mode-btn.active{background:var(--primary,#1a73e8);color:#fff;}
+  .mode-btn:first-child{border-right:1px solid var(--line);}
+  .mode-btn:nth-child(2):not(:last-child){border-right:1px solid var(--line);}
+
+  /* ── NBA additions ─────────────────────────────────────────────── */
+  .nba-game-card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;position:relative;}
+  .nba-game-card .gc-head{padding-right:18px;display:flex;justify-content:space-between;align-items:baseline;font-family:'Oswald',sans-serif;font-size:17px;letter-spacing:.02em;}
+  .nba-game-card .gc-tip{font-family:'Inter',sans-serif;font-size:11px;color:var(--muted);}
+  .nba-game-card .gc-line{font-size:12px;color:var(--muted);margin:2px 0 8px;}
+  .nba-game-card .gc-side{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-top:4px;gap:6px;}
+  .nba-game-card .gc-side .tm{font-weight:600;width:42px;}
+  .nba-game-card .gc-side .imp{font-family:'IBM Plex Mono',monospace;width:52px;text-align:right;}
+  .nba-game-card .gc-rm{position:absolute;top:8px;right:8px;background:none;border:none;color:var(--muted);cursor:pointer;padding:0 4px;font-size:14px;}
+  .nba-game-card .gc-rm:hover{color:var(--brick);}
+  .nba-game-card .gc-noline{font-size:11px;color:var(--amber);}
+  .ntag{display:inline-block;font-size:10.5px;font-weight:600;border-radius:4px;padding:1px 7px;white-space:nowrap;}
+  .inj{display:inline-block;font-size:10px;font-weight:700;border-radius:3px;padding:0 4px;margin-left:5px;vertical-align:1px;}
+  .inj.O{background:var(--brick);color:#fff;} .inj.Q,.inj.GTD{background:var(--amber);color:#231a05;} .inj.P,.inj.D{background:var(--gray-bg);color:var(--chalk);border:1px solid var(--line);}
+  #poolTable td.pl-name{text-align:left;white-space:nowrap;cursor:pointer;}
+  #poolTable td.pl-name:hover{color:var(--gold);}
+  #poolTable tr.is-out td{opacity:.45;}
+  #poolTable tr.in-lu td.pl-name{color:var(--gold);}
+  .star-btn{background:none;border:none;color:var(--muted);cursor:pointer;font-size:16px;padding:0 4px;line-height:1;}
+  .star-btn.on{color:var(--gold);}
+  .out-btn{background:none;border:1px solid var(--line);color:var(--muted);cursor:pointer;font-size:10.5px;padding:1px 6px;border-radius:4px;}
+  .out-btn.on{border-color:var(--brick);color:var(--brick);}
+  .mv-up{color:var(--green);font-size:10.5px;margin-left:3px;} .mv-dn{color:var(--brick);font-size:10.5px;margin-left:3px;}
+  .mv-pulled{color:var(--brick);font-size:10px;font-weight:700;margin-left:3px;}
+  .mapper{background:var(--panel);border:1px solid var(--gold);border-radius:10px;padding:12px 14px;margin:10px 0;display:none;}
+  .mapper.open{display:block;}
+  .mapper h3{font-size:14px;text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px;}
+  .mapper .sub{font-size:12px;color:var(--muted);margin-bottom:8px;}
+  .mapper table td{font-size:12px;padding:5px 8px;}
+  .mapper table td.smp{text-align:left;color:var(--muted);max-width:520px;white-space:normal;}
+  .mapper select{font-size:12px;padding:4px 6px;}
+  .tp-wrap table td{padding:6px 8px;}
+  .tp-wrap td.nm{text-align:left;white-space:nowrap;}
+  .tpos-tabs{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap;}
+  .tpos-tabs button{padding:4px 12px;font-size:12px;}
+  .tpos-tabs button.on{border-color:var(--gold);color:var(--gold);}
+  .rk-btn{background:none;border:1px solid var(--line);color:var(--muted);cursor:pointer;font-size:10px;padding:0 5px;border-radius:3px;margin:0 1px;}
+  .lu-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;}
+  .lu-tabs button{padding:4px 10px;font-size:12px;}
+  .lu-tabs button.on{border-color:var(--gold);color:var(--gold);}
+  .lu-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;margin-top:10px;}
+  .lu-card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px;cursor:pointer;font-size:12px;}
+  .lu-card.on{border-color:var(--gold);}
+  .lu-card .lc-head{display:flex;justify-content:space-between;font-family:'Oswald',sans-serif;font-size:13px;margin-bottom:4px;}
+  .lu-card .lc-row{display:grid;grid-template-columns:38px 1fr 46px;gap:4px;line-height:1.55;}
+  .lu-card .lc-slot{color:var(--gold);font-size:10.5px;}
+  .lu-card .lc-sal{text-align:right;color:var(--muted);font-family:'IBM Plex Mono',monospace;font-size:11px;}
+  .exp-wrap table td{padding:4px 8px;font-size:12px;}
+  .exp-wrap td.nm{text-align:left;}
+  .exp-bar{height:8px;background:var(--teal);border-radius:3px;display:inline-block;vertical-align:middle;}
+  .opt-row{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;}
+  .opt-row .field input{width:70px;}
+  .slot-card .slot-mult{font-size:10px;color:var(--muted);margin-left:4px;}
+  .nba-note{font-size:12px;color:var(--muted);margin:6px 0 0;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="masthead">
+    <div>
+      <h1>NBA Slate IQ</h1>
+      <div class="tag">Daily game environment and player pool</div>
+    </div>
+    <div class="mode-toggle">
+      <button class="mode-btn active" id="mainSlateBtn">Main Slate</button>
+      <button class="mode-btn" id="singleGameBtn">Single Game</button>
+    </div>
+    <div class="mode-toggle" style="margin-left:10px;">
+      <button class="mode-btn active" title="FanDuel only for now">FanDuel</button>
+    </div>
+  </div>
+
+  <section id="gameEnvSection">
+    <div class="section-head">
+      <h2><span class="section-toggle" data-toggle-section="gameEnvSection">&#9660;</span> Game environment</h2>
+      <div class="sub">Load lines from Unabated, or add games by hand. Implied team totals and script tags update automatically.</div>
+    </div>
+    <div class="add-game-row">
+      <div class="field"><label>Away</label><input class="team" id="gAway" maxlength="4" placeholder="ATL"></div>
+      <div class="field"><label>Home</label><input class="team" id="gHome" maxlength="4" placeholder="MIA"></div>
+      <div class="field"><label>Total</label><input id="gTotal" type="number" step="0.5" placeholder="229.5"></div>
+      <div class="field"><label>Favorite</label><select id="gFav"><option value="away">Away</option><option value="home">Home</option><option value="pick">Pick'em</option></select></div>
+      <div class="field"><label>Spread</label><input id="gSpread" type="number" step="0.5" placeholder="4.5"></div>
+      <div class="field"><label>&nbsp;</label><button class="primary" id="addGameBtn">Add game</button></div>
+      <div class="field" style="margin-left:auto;"><label title="Spread at or above this tags both sides as blowout risk (starters' minutes).">Blowout &ge;</label><input id="thBlowout" type="number" step="0.5" value="10" style="width:68px;"></div>
+      <div class="field"><label>Shootout total &ge;</label><input id="thHigh" type="number" step="0.5" value="234" style="width:68px;"></div>
+      <div class="field"><label>Grind total &le;</label><input id="thLow" type="number" step="0.5" value="222" style="width:68px;"></div>
+      <div class="field"><label title="A team implied total at or above this earns Ceiling on its own.">Team ceiling &ge;</label><input id="thCeiling" type="number" step="0.5" value="119" style="width:68px;"></div>
+      <div style="width:100%;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--line);margin-top:4px;">
+        <button id="loadUnabatedBtn">Load from Unabated</button>
+        <button id="refreshLinesBtn">Refresh lines</button>
+        <button id="clearGamesBtn">Clear all games</button>
+        <span style="color:var(--line);padding:0 4px;">|</span>
+        <label style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;">Date</label>
+        <select id="unabatedDate" style="font-size:12px;"><option value="">Load from Unabated first</option></select>
+        <select id="unabatedGame" style="font-size:12px;display:none;"><option value="">Pick a game</option></select>
+        <label style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;">Proxy URL</label>
+        <input id="unabatedWorkerUrl" type="text" style="flex:1;min-width:200px;font-size:12px;" value="https://unabated-proxy.bvmcintyre86.workers.dev">
+        <span id="unabatedStatus" style="font-size:12px;color:var(--muted);"></span>
+      </div>
+    </div>
+    <div class="legend" id="legend"></div>
+    <div class="games-grid" id="gamesGrid"></div>
+  </section>
+
+  <section id="playerPoolSection">
+    <div class="section-head">
+      <h2><span class="section-toggle" data-toggle-section="playerPoolSection">&#9660;</span> Player pool</h2>
+      <div class="sub">Upload the FanDuel NBA player export for this slate.</div>
+    </div>
+    <div class="dropzone" id="dropzone">
+      <div><strong>Drop your FanDuel NBA player export here</strong>, or click to choose a file.</div>
+      <div class="pool-status" id="poolStatus">No file loaded yet.</div>
+    </div>
+    <input type="file" id="csvFile" accept=".csv" style="display:none;">
+
+    <details class="src-panel" id="dataSourcesPanel" open>
+      <summary>
+        Data sources
+        <label class="src-row-label" style="margin-left:auto;">Projection source</label>
+        <select id="projSourceSel" style="font-size:12px;" title="Market = average of Unabated (sportsbooks) and Prediction (Kalshi + Polymarket averaged, counted once). Blend = 50/50 with FanDuel's FPPG. Players with no complete market number fall back to FPPG.">
+          <option value="market">Market (Unabated + Prediction avg)</option>
+          <option value="blend">Blend (FPPG + Market, 50/50)</option>
+          <option value="fppg">FanDuel FPPG</option>
+        </select>
+        <span class="src-panel-meta" id="dataSourcesMeta"></span>
+      </summary>
+      <div class="src-row-pair">
+        <div class="src-row-half">
+          <button id="loadPropsBtn">Load Unabated props</button>
+          <button id="openMapperBtn" title="Assign each Unabated NBA prop type to a stat. Unabated numbers its prop types without saying which is which, so this is a one-time setup.">Map prop types</button>
+          <span id="propsStatus" class="src-status"></span>
+        </div>
+        <div class="src-row-half">
+          <button id="loadPredBtn" title="Loads Kalshi and Polymarket together; the Pred column averages them">Load Prediction props</button>
+          <button type="button" class="src-gear" data-src-toggle="predUrlWrap" title="Show/edit the Kalshi and Polymarket proxy URLs">&#9881;</button>
+          <span id="kalshiStatus" class="src-status"></span>
+          <span id="polymarketStatus" class="src-status"></span>
+          <div class="src-url-wrap" id="predUrlWrap">
+            <label class="src-row-label">Kalshi proxy URL</label>
+            <input id="kalshiWorkerUrl" type="text" value="https://kalshi-proxy-deno.bvmcintyre86-stack.deno.net">
+            <label class="src-row-label">Polymarket proxy URL</label>
+            <input id="polymarketWorkerUrl" type="text" value="https://polymarket-proxy-deno.bvmcintyre86-stack.deno.net">
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <div class="mapper" id="mapper">
+      <h3>Map Unabated NBA prop types</h3>
+      <div class="sub">Unabated sends NBA props as numbered types without names. Each row shows a type's typical line and a few example players. Pick the stat for each one and save; this is stored in your browser, so it's a one-time step. Rows marked "guess" were prefilled from the typical line.</div>
+      <div style="overflow-x:auto;"><table id="mapperTbl"></table></div>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap;">
+        <button class="primary" id="mapperSaveBtn">Save mapping</button>
+        <button id="mapperCloseBtn">Close</button>
+        <label class="stack-chk" title="Slate IQ (NFL) reads side 0 as the Over. If NBA numbers come out obviously low or high, compare one player with DraftKings and tick this."><input type="checkbox" id="swapSidesChk"> Unabated lists Under first (swap sides)</label>
+      </div>
+    </div>
+
+    <div class="filters">
+      <input type="text" id="searchBox" placeholder="Search player or team">
+      <select id="posFilter"><option value="">All positions</option><option>PG</option><option>SG</option><option>SF</option><option>PF</option><option>C</option></select>
+      <select id="teamFilter"><option value="">All teams</option></select>
+      <select id="gameFilter"><option value="">All games</option></select>
+      <select id="tagFilter"><option value="">All script tags</option></select>
+      <label class="stack-chk"><input type="checkbox" id="mktOnlyFilter"> Has market projection</label>
+      <label class="stack-chk" title="Players whose Unabated projection moved 1.5+ pts since the previous props load, or whose props were pulled."><input type="checkbox" id="movedFilter"> Moved since last load</label>
+      <label class="stack-chk"><input type="checkbox" id="showOutFilter"> Show out / marked-out</label>
+      <span class="row-count" id="rowCount"></span>
+    </div>
+    <div style="overflow-x:auto;">
+      <table id="poolTable">
+        <thead><tr>
+          <th title="Add to / remove from Top Players">Top</th>
+          <th data-key="name">Player</th>
+          <th data-key="position">Pos</th>
+          <th data-key="team">Team</th>
+          <th data-key="opp">Opp</th>
+          <th data-key="salary">Salary</th>
+          <th data-key="fppg">FPPG</th>
+          <th data-key="mkt" title="Unabated: sportsbook props, de-vigged and turned into expected stats, then FanDuel points. Arrow = moved since your previous props load.">Mkt</th>
+          <th data-key="pred" title="Prediction markets: Kalshi and Polymarket averaged (or whichever has the player). Counts as one source.">Pred</th>
+          <th data-key="proj" title="The number the optimizer uses, from the Projection source setting.">Proj</th>
+          <th data-key="value" title="Proj per $1,000 of salary">Value</th>
+          <th data-key="x5" title="Points still needed to reach 5x salary value (negative = already past it)">5x &Delta;</th>
+          <th data-key="teamImplied">Team total</th>
+          <th data-key="oppImplied">Opp total</th>
+          <th data-key="spread" title="This team's spread (negative = favored)">Sprd</th>
+          <th data-key="tag">Script</th>
+          <th title="Mark a player out for this slate (kept for 2 days). FanDuel 'O' players are excluded automatically.">Out</th>
+        </tr></thead>
+        <tbody id="poolBody"></tbody>
+      </table>
+      <div class="empty" id="poolEmpty">Upload a player pool to see players here.</div>
+    </div>
+  </section>
+
+  <section id="topPlayersSection">
+    <div class="section-head">
+      <h2><span class="section-toggle" data-toggle-section="topPlayersSection">&#9660;</span> Top Players</h2>
+      <div class="sub">Star players in the pool to add them. Tier 1 players are strongly favored by the optimizer, then Tier 2, then Tier 3.</div>
+    </div>
+    <div class="tpos-tabs" id="tpTabs"></div>
+    <div class="tp-wrap" style="overflow-x:auto;"><table id="tpTable"></table></div>
+    <div class="empty" id="tpEmpty">No Top Players yet. Click the &#9734; next to a player in the pool.</div>
+  </section>
+
+  <section id="lineupsSection">
+    <div class="section-head">
+      <h2><span class="section-toggle" data-toggle-section="lineupsSection">&#9660;</span> Your lineups</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button id="exportFdBtn" title="One row per lineup, in FanDuel's upload layout (player id:name per slot)">&#11015; FanDuel upload CSV</button>
+        <button id="exportCsvBtn">&#11015; Export slate summary</button>
+      </div>
+    </div>
+    <div class="lineup-bar">
+      <div class="lineup-stat"><span class="label">Salary used</span><span class="val" id="salaryUsedVal">$0</span></div>
+      <div class="lineup-stat"><span class="label">Remaining</span><span class="val" id="salaryLeftVal">$60,000</span></div>
+      <div class="lineup-stat"><span class="label">Projected pts</span><span class="val" id="projTotalVal">0.0</span></div>
+      <div class="bar-divider"></div>
+      <div class="opt-row">
+        <div class="field"><label>Salary cap</label><input id="capInput" type="number" step="100" value="60000" style="width:84px;"></div>
+        <div class="field"><label title="In a bulk build, a player can appear in at most this % of lineups.">Max exposure %</label><input id="maxExpInput" type="number" min="10" max="100" step="5" value="60"></div>
+        <div class="field"><label title="Each new lineup must differ from every earlier one by at least this many players.">Min unique</label><input id="minUniqueInput" type="number" min="1" max="5" step="1" value="2"></div>
+        <div class="field" id="sgMvpWrap" style="display:none;"><label>MVP must be</label><select id="sgMvpSel" style="width:16ch;"><option value="any">Anyone</option><option value="fav">From the favorite</option><option value="top">A Top Player</option></select></div>
+      </div>
+      <div class="bar-divider"></div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <button id="optimizeBtn" title="Fill the empty slots of this lineup with the best remaining players">Optimize this lineup</button>
+        <span class="bar-group-label">Bulk build</span>
+        <input id="bulkCountInput" type="number" min="1" max="150" value="10" style="width:56px;">
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          <button class="primary" id="bulkGenerateBtn">Generate lineups</button>
+          <button id="luDeleteAllBtn" style="color:var(--brick);">Delete all lineups</button>
+        </div>
+      </div>
+      <label class="stack-chk" style="flex-basis:100%;" title="Generate only picks from Top Players. A slot with no eligible Top Player is left empty rather than reaching into the rest of the pool.">
+        <input type="checkbox" id="restrictTopChk"> Only use Top Players
+      </label>
+    </div>
+    <div class="lineup-msg" id="lineupMsg"></div>
+    <div class="lu-tabs" id="luTabs"></div>
+    <div class="slots-grid" id="slotsGrid"></div>
+    <div class="lu-grid" id="luGrid"></div>
+    <h3 style="font-size:13px;margin:20px 0 6px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;">Exposure</h3>
+    <div class="exp-wrap" style="overflow-x:auto;"><table id="expTable"></table></div>
+  </section>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script>
+(function(){
+  'use strict';
+
+  // ═══ Constants ═════════════════════════════════════════════════════
+  var STORE_KEY = 'nbaSlateIQ.v1';
+  var BTMAP_KEY = 'nbaSlateIQ.btMap';
+  var OUT_KEY = 'nbaSlateIQ.out';
+  var MAX_LINEUPS = 150;
+  // FanDuel NBA scoring (no double-double / triple-double bonus).
+  var FD = { pts: 1, reb: 1.2, ast: 1.5, stl: 3, blk: 3, to: -1 };
+  // FanDuel's 2026-27 classic roster: one of each position, a G/F flex, an F/C flex, two UTIL.
+  var MAIN_SLOTS = [
+    { key: 'PG', label: 'PG', elig: ['PG'] },
+    { key: 'SG', label: 'SG', elig: ['SG'] },
+    { key: 'SF', label: 'SF', elig: ['SF'] },
+    { key: 'PF', label: 'PF', elig: ['PF'] },
+    { key: 'C',  label: 'C',  elig: ['C'] },
+    { key: 'GF', label: 'G/F', elig: ['PG', 'SG', 'SF', 'PF'] },
+    { key: 'FC', label: 'F/C', elig: ['SF', 'PF', 'C'] },
+    { key: 'U1', label: 'UTIL', elig: null },
+    { key: 'U2', label: 'UTIL', elig: null }
+  ];
+  // FanDuel NBA Single Game: MVP 2x, STAR 1.5x, PRO 1.2x, two UTIL. No salary multiplier.
+  var SG_SLOTS = [
+    { key: 'MVP',  label: 'MVP',  elig: null, mult: 2 },
+    { key: 'STAR', label: 'STAR', elig: null, mult: 1.5 },
+    { key: 'PRO',  label: 'PRO',  elig: null, mult: 1.2 },
+    { key: 'U1',   label: 'UTIL', elig: null, mult: 1 },
+    { key: 'U2',   label: 'UTIL', elig: null, mult: 1 }
+  ];
+  var POS_ORDER = { PG: 0, SG: 1, SF: 2, PF: 3, C: 4 };
+  var TAGS = {
+    shootout: { label: 'Shootout',    color: '#7FD3A0', bg: 'var(--green-bg)' },
+    ceiling:  { label: 'Ceiling',     color: '#7FC4C9', bg: 'var(--teal-bg)' },
+    neutral:  { label: 'Neutral',     color: 'var(--muted)', bg: 'var(--gray-bg)' },
+    grind:    { label: 'Grind',       color: '#E0B866', bg: 'var(--amber-bg)' },
+    blowfav:  { label: 'Blowout fav', color: '#E08C76', bg: 'var(--brick-bg)' },
+    blowdog:  { label: 'Blowout dog', color: '#E08C76', bg: 'var(--brick-bg)' },
+    unmatched:{ label: 'No line',     color: 'var(--muted)', bg: 'var(--gray-bg)' }
+  };
+  var TAG_HELP = {
+    shootout: 'Game total at or above the shootout line, spread under the blowout line',
+    ceiling: 'Team implied total at or above the ceiling line',
+    neutral: 'Nothing stands out',
+    grind: 'Game total at or below the grind line',
+    blowfav: 'Big favorite: starters may sit late',
+    blowdog: 'Big underdog: starters may sit late',
+    unmatched: 'No game line entered yet'
+  };
+  // FanDuel team codes. Unabated / Kalshi / others use some different ones.
+  var TEAM_ALIASES = { GSW: 'GS', NOP: 'NO', NOR: 'NO', NYK: 'NY', SAS: 'SA', PHX: 'PHO', BRK: 'BKN', NJN: 'BKN', WSH: 'WAS', UTAH: 'UTA', CHO: 'CHA', NJ: 'BKN' };
+  var KALSHI_CODES = { GS: ['GSW', 'GS'], NO: ['NOP', 'NO'], NY: ['NYK', 'NY'], SA: ['SAS', 'SA'], PHO: ['PHX', 'PHO'], BKN: ['BKN', 'BRK'] };
+  var TEAM_NAMES = {
+    'Atlanta Hawks': 'ATL', 'Boston Celtics': 'BOS', 'Brooklyn Nets': 'BKN', 'Charlotte Hornets': 'CHA', 'Chicago Bulls': 'CHI',
+    'Cleveland Cavaliers': 'CLE', 'Dallas Mavericks': 'DAL', 'Denver Nuggets': 'DEN', 'Detroit Pistons': 'DET', 'Golden State Warriors': 'GS',
+    'Houston Rockets': 'HOU', 'Indiana Pacers': 'IND', 'LA Clippers': 'LAC', 'Los Angeles Clippers': 'LAC', 'Los Angeles Lakers': 'LAL', 'LA Lakers': 'LAL',
+    'Memphis Grizzlies': 'MEM', 'Miami Heat': 'MIA', 'Milwaukee Bucks': 'MIL', 'Minnesota Timberwolves': 'MIN', 'New Orleans Pelicans': 'NO',
+    'New York Knicks': 'NY', 'Oklahoma City Thunder': 'OKC', 'Orlando Magic': 'ORL', 'Philadelphia 76ers': 'PHI', 'Phoenix Suns': 'PHO',
+    'Portland Trail Blazers': 'POR', 'Sacramento Kings': 'SAC', 'San Antonio Spurs': 'SA', 'Toronto Raptors': 'TOR', 'Utah Jazz': 'UTA', 'Washington Wizards': 'WAS'
+  };
+  var NICK_TO_CODE = {};
+  Object.keys(TEAM_NAMES).forEach(function(n){ var parts = n.split(' '); NICK_TO_CODE[parts[parts.length - 1].toLowerCase()] = TEAM_NAMES[n]; });
+  NICK_TO_CODE['blazers'] = 'POR'; NICK_TO_CODE['76ers'] = 'PHI'; NICK_TO_CODE['sixers'] = 'PHI';
+  var UNABATED_SPREAD_ID = 2, UNABATED_TOTAL_ID = 3;
+  // Sportsbooks that count toward the Unabated consensus (same set as NFL Slate IQ, plus BetRivers and bet365).
+  var SPORTSBOOKS = [1, 2, 86, 4, 20, 36, 17, 78];
+  var BOOK_NAMES = { 1: 'DK', 2: 'FD', 86: 'Fanatics', 4: 'BetMGM', 20: 'Caesars', 36: 'theScore', 17: 'BetRivers', 78: 'bet365' };
+  // Stat keys a prop can map to. 'combo' ones are only used to fill a missing component.
+  var STAT_KEYS = {
+    pts: 'Points', reb: 'Rebounds', ast: 'Assists', stl: 'Steals', blk: 'Blocks', to: 'Turnovers', fg3m: '3-pointers made',
+    pra: 'Pts+Reb+Ast', pr: 'Pts+Reb', pa: 'Pts+Ast', ra: 'Reb+Ast', stocks: 'Steals+Blocks'
+  };
+  // Spread of each stat around its line, as a share of the line (for turning a line + price into an expected value).
+  var CV = { pts: 0.28, reb: 0.36, ast: 0.42, pra: 0.22, pr: 0.25, pa: 0.26, ra: 0.32 };
+  var POISSON_STATS = { stl: 1, blk: 1, to: 1, fg3m: 1, stocks: 1 };
+  // No usable steal/block/turnover price: estimate them from the player's points/reb/ast value.
+  // (steals+blocks)*3 ~ share of core, turnovers ~ share of core. Replaced by per-player rates in Phase 2.
+  var EST_STOCKS = { PG: 0.14, SG: 0.13, SF: 0.14, PF: 0.155, C: 0.175 };
+  var EST_TO = 0.055;
+
+  // ═══ Helpers ═══════════════════════════════════════════════════════
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function round1(n){ return Math.round(n * 10) / 10; }
+  function money(n){ return '$' + Math.round(n).toLocaleString(); }
+  function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+  function median(a){ a = a.filter(function(x){ return x != null && isFinite(x); }).sort(function(x, y){ return x - y; }); if (!a.length) return null; var m = Math.floor(a.length / 2); return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; }
+  function normalizeName(n){
+    var s = (n || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim();
+    return s.replace(/\s+(jr|sr|ii|iii|iv|v)$/, '');
+  }
+  function normTeam(t){ t = String(t || '').trim().toUpperCase(); return TEAM_ALIASES[t] || t; }
+  function teamFromName(full){
+    if (!full) return '';
+    if (TEAM_NAMES[full]) return TEAM_NAMES[full];
+    var last = full.trim().split(' ').pop().toLowerCase();
+    return NICK_TO_CODE[last] || normTeam(full.slice(0, 3));
+  }
+  function teamCodes(fd){ return KALSHI_CODES[fd] || [fd]; }
+  function americanToProb(price){ price = Number(price); if (!price && price !== 0) return null; return price > 0 ? 100 / (price + 100) : (-price) / ((-price) + 100); }
+  function invNorm(p){
+    if (p <= 0) return -Infinity; if (p >= 1) return Infinity;
+    var a = [-3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02, 1.383577518672690e+02, -3.066479806614716e+01, 2.506628277459239e+00];
+    var b = [-5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02, 6.680131188771972e+01, -1.328068155288572e+01];
+    var c = [-7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e+00, -2.549732539343734e+00, 4.374664141464968e+00, 2.938163982698783e+00];
+    var d = [7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e+00, 3.754408661907416e+00];
+    var q, r;
+    if (p < 0.02425){ q = Math.sqrt(-2 * Math.log(p)); return (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5]) / ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
+    if (p <= 1 - 0.02425){ q = p - 0.5; r = q*q; return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q / (((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1); }
+    q = Math.sqrt(-2 * Math.log(1 - p)); return -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5]) / ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1);
+  }
+  function poissonSurv(k, lam){ // P(X >= k)
+    if (k <= 0) return 1;
+    var term = Math.exp(-lam), cdf = term;
+    for (var i = 1; i < k; i++){ term *= lam / i; cdf += term; }
+    return Math.max(0, 1 - cdf);
+  }
+
+  // Expected value of a stat from one line: P(stat > L) = pOver.
+  // Small counting stats use a Poisson; the rest a normal whose spread scales with the line.
+  function statMeanFromLine(stat, L, pOver){
+    if (L == null || !isFinite(L) || pOver == null || !isFinite(pOver)) return null;
+    pOver = Math.min(0.97, Math.max(0.03, pOver));
+    if (POISSON_STATS[stat] || L < 3){
+      var k = Math.floor(L) + 1, lo = 0.001, hi = 60;
+      for (var it = 0; it < 60; it++){ var mid = (lo + hi) / 2; if (poissonSurv(k, mid) < pOver) lo = mid; else hi = mid; }
+      return (lo + hi) / 2;
+    }
+    var sd = Math.max(1, (CV[stat] || 0.3) * L);
+    return Math.max(0, L + sd * invNorm(pOver));
+  }
+
+  // Turn expected stats into FanDuel points. Missing pieces are filled from combo props
+  // (PRA - reb - ast, etc.); steals/blocks/turnovers fall back to an estimate.
+  // Returns null when points or the reb/ast pair can't be pinned down (source then doesn't count).
+  function buildProjection(m, pos){
+    m = Object.assign({}, m);
+    var filled = [];
+    function fill(k, v, how){ if (m[k] == null && v != null && isFinite(v) && v >= 0){ m[k] = v; filled.push(k + ' from ' + how); } }
+    for (var pass = 0; pass < 2; pass++){
+      if (m.pra != null){
+        if (m.reb != null && m.ast != null) fill('pts', m.pra - m.reb - m.ast, 'PRA');
+        if (m.pts != null && m.ast != null) fill('reb', m.pra - m.pts - m.ast, 'PRA');
+        if (m.pts != null && m.reb != null) fill('ast', m.pra - m.pts - m.reb, 'PRA');
+      }
+      if (m.pr != null){ if (m.reb != null) fill('pts', m.pr - m.reb, 'P+R'); if (m.pts != null) fill('reb', m.pr - m.pts, 'P+R'); }
+      if (m.pa != null){ if (m.ast != null) fill('pts', m.pa - m.ast, 'P+A'); if (m.pts != null) fill('ast', m.pa - m.pts, 'P+A'); }
+      if (m.ra != null){ if (m.ast != null) fill('reb', m.ra - m.ast, 'R+A'); if (m.reb != null) fill('ast', m.ra - m.reb, 'R+A'); }
+    }
+    var parts = {}, approx = false, core;
+    if (m.pts != null && m.reb != null && m.ast != null){
+      core = m.pts * FD.pts + m.reb * FD.reb + m.ast * FD.ast;
+      parts.pts = m.pts * FD.pts; parts.reb = m.reb * FD.reb; parts.ast = m.ast * FD.ast;
+    } else if (m.pra != null){
+      core = m.pra * 1.11; approx = true; parts.pra = core;   // typical PRA mix: ~65% pts, 22% reb, 13% ast
+    } else if (m.pts != null && (m.reb != null || m.ast != null)){
+      return null;
+    } else return null;
+    var p0 = String(pos || '').split('/')[0];
+    var est = [];
+    var sb;
+    if (m.stl != null && m.blk != null) sb = (m.stl + m.blk) * 3;
+    else if (m.stocks != null) sb = m.stocks * 3;
+    else if (m.stl != null) { sb = m.stl * 3 + core * ((EST_STOCKS[p0] || 0.14) * 0.35); est.push('blocks'); }
+    else if (m.blk != null) { sb = m.blk * 3 + core * ((EST_STOCKS[p0] || 0.14) * 0.6); est.push('steals'); }
+    else { sb = core * (EST_STOCKS[p0] || 0.14); est.push('steals', 'blocks'); }
+    var tov = m.to != null ? m.to : core * EST_TO;
+    if (m.to == null) est.push('turnovers');
+    parts.stocks = sb; parts.to = -tov;
+    return { fp: Math.max(0, core + sb - tov), core: core, parts: parts, means: m, filled: filled, est: est, approx: approx };
+  }
+
+  function projTooltip(src, label){
+    if (!src) return 'No ' + label + ' number for this player.';
+    var m = src.means, out = [label + ': ' + src.fp.toFixed(1) + ' FanDuel pts'];
+    ['pts', 'reb', 'ast', 'stl', 'blk', 'to', 'pra'].forEach(function(k){ if (m[k] != null) out.push('  ' + STAT_KEYS[k] + ': ' + m[k].toFixed(1)); });
+    if (src.approx) out.push('Only a PRA line: points/reb/ast split assumed.');
+    if (src.filled.length) out.push('Filled: ' + src.filled.join(', '));
+    if (src.est.length) out.push('Estimated (no usable price): ' + src.est.join(', '));
+    if (src.books) out.push('Books: ' + src.books);
+    return out.join('\n');
+  }
+
+  // ═══ State ═════════════════════════════════════════════════════════
+  function emptyMode(){
+    return { players: [], games: [], topPlayers: {}, lineups: [{}], activeIdx: 0, poolName: '', date: '', sgEvent: '',
+             unabated: {}, kalshi: {}, poly: {}, prevUnabated: null, loadedAt: {} };
+  }
+  var S = { mode: 'main', modes: { main: emptyMode(), sg: emptyMode() }, projSource: 'market', restrictTop: false, sort: { key: 'proj', dir: -1 }, tpPos: '' };
+  var M = S.modes.main;     // current mode's data
+  var byId = {};            // player id -> player (current mode)
+  var btMap = {};           // Unabated betTypeId -> stat key | 'ignore'
+  var outPlayers = {};      // name|team -> expiry ms
+  var swapSides = false;
+  var rawUnabated = null;   // last props pull, kept in memory to re-run after mapping
+  var unabatedEvents = null, unabatedOdds = null;
+
+  function slots(){ return S.mode === 'sg' ? SG_SLOTS : MAIN_SLOTS; }
+  function rebuildIndex(){ byId = {}; M.players.forEach(function(p){ byId[p.id] = p; }); }
+  function saveState(){
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch(e){ console.warn('Save failed', e); }
+  }
+  function loadState(){
+    try {
+      var s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+      if (s && s.modes){ S = Object.assign(S, s); ['main', 'sg'].forEach(function(k){ S.modes[k] = Object.assign(emptyMode(), S.modes[k] || {}); }); }
+    } catch(e){}
+    try { btMap = JSON.parse(localStorage.getItem(BTMAP_KEY) || '{}') || {}; } catch(e){ btMap = {}; }
+    try { outPlayers = JSON.parse(localStorage.getItem(OUT_KEY) || '{}') || {}; } catch(e){ outPlayers = {}; }
+    swapSides = localStorage.getItem(BTMAP_KEY + '.swap') === '1';
+    var now = Date.now(); Object.keys(outPlayers).forEach(function(k){ if (outPlayers[k] < now) delete outPlayers[k]; });
+    M = S.modes[S.mode]; rebuildIndex();
+  }
+  function outKey(p){ return normalizeName(p.name) + '|' + p.team; }
+  function isMarkedOut(p){ return (outPlayers[outKey(p)] || 0) > Date.now(); }
+  function isOut(p){ return p.inj === 'O' || isMarkedOut(p); }
+
+  // ═══ Projections ═══════════════════════════════════════════════════
+  function prediction(p){
+    var n = normalizeName(p.name), k = M.kalshi[n], q = M.poly[n], parts = [];
+    if (k) parts.push({ src: 'Kalshi', fp: k.fp, d: k });
+    if (q) parts.push({ src: 'Polymarket', fp: q.fp, d: q });
+    if (!parts.length) return null;
+    return { fp: parts.reduce(function(a, b){ return a + b.fp; }, 0) / parts.length, parts: parts };
+  }
+  function market(p){
+    var u = M.unabated[normalizeName(p.name)], pr = prediction(p), parts = [];
+    if (u) parts.push({ src: 'Unabated', fp: u.fp });
+    if (pr) parts.push({ src: 'Prediction', fp: pr.fp });
+    if (!parts.length) return null;
+    return { fp: parts.reduce(function(a, b){ return a + b.fp; }, 0) / parts.length, parts: parts };
+  }
+  function proj(p){
+    if (S.projSource === 'fppg') return p.fppg;
+    var m = market(p);
+    if (!m) return p.fppg;
+    return S.projSource === 'blend' ? (p.fppg + m.fp) / 2 : m.fp;
+  }
+  function projSourceUsed(p){ if (S.projSource === 'fppg') return 'FPPG'; return market(p) ? (S.projSource === 'blend' ? 'Blend' : 'Market') : 'FPPG (no market yet)'; }
+
+  // ═══ Games ═════════════════════════════════════════════════════════
+  function implied(g, side){
+    if (!g.total) return null;
+    var fav = g.fav === side, sp = g.spread || 0;
+    if (g.fav === 'pick') return g.total / 2;
+    return fav ? g.total / 2 + sp / 2 : g.total / 2 - sp / 2;
+  }
+  function th(id, d){ var v = parseFloat($(id).value); return isNaN(v) ? d : v; }
+  function sideTag(g, side){
+    if (!g.total) return 'unmatched';
+    var imp = implied(g, side);
+    if ((g.spread || 0) >= th('thBlowout', 10)) return g.fav === side ? 'blowfav' : 'blowdog';
+    if (g.total >= th('thHigh', 234)) return 'shootout';
+    if (imp >= th('thCeiling', 119)) return 'ceiling';
+    if (g.total <= th('thLow', 222)) return 'grind';
+    return 'neutral';
+  }
+  function gameFor(team){ for (var i = 0; i < M.games.length; i++){ var g = M.games[i]; if (g.away === team || g.home === team) return g; } return null; }
+  function tagPlayers(){
+    M.players.forEach(function(p){
+      var g = gameFor(p.team);
+      if (!g){ p.tag = 'unmatched'; p.teamImplied = p.oppImplied = p.spread = null; return; }
+      var side = g.away === p.team ? 'away' : 'home', other = side === 'away' ? 'home' : 'away';
+      p.tag = sideTag(g, side);
+      p.teamImplied = implied(g, side); p.oppImplied = implied(g, other);
+      p.spread = !g.total && !g.spread ? null : (g.fav === 'pick' ? 0 : (g.fav === side ? -g.spread : g.spread));
+    });
+  }
+  function fmtTip(iso){
+    if (!iso) return '';
+    try { return new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' }) + ' ET'; } catch(e){ return ''; }
+  }
+  function renderLegend(){
+    $('legend').innerHTML = ['shootout', 'ceiling', 'neutral', 'grind', 'blowfav'].map(function(k){
+      var t = TAGS[k];
+      return '<span class="legend-item" title="' + esc(TAG_HELP[k]) + '"><span class="legend-dot" style="background:' + t.color + '"></span>' + (k === 'blowfav' ? 'Blowout risk' : t.label) + '</span>';
+    }).join('');
+  }
+  function renderGames(){
+    var grid = $('gamesGrid');
+    if (!M.games.length){ grid.innerHTML = '<div class="empty" style="grid-column:1/-1;">No games yet. Load from Unabated, upload the FanDuel CSV, or add one above.</div>'; return; }
+    var gs = M.games.slice().sort(function(a, b){ return (a.tip || '').localeCompare(b.tip || '') || a.away.localeCompare(b.away); });
+    grid.innerHTML = gs.map(function(g){
+      var rows = ['away', 'home'].map(function(side){
+        var team = g[side], t = TAGS[sideTag(g, side)], imp = implied(g, side);
+        return '<div class="gc-side"><span class="tm">' + esc(team) + '</span><span class="ntag" style="color:' + t.color + ';background:' + t.bg + ';" title="' + esc(TAG_HELP[sideTag(g, side)]) + '">' + t.label + '</span><span class="imp">' + (imp == null ? '&mdash;' : imp.toFixed(1)) + '</span></div>';
+      }).join('');
+      var fav = g.fav === 'pick' ? "Pick'em" : (g[g.fav] + ' -' + (g.spread || 0));
+      var line = g.total ? ('O/U ' + g.total + ' &middot; ' + fav) : '<span class="gc-noline">No line yet</span>';
+      return '<div class="nba-game-card"><button class="gc-rm" data-rm-game="' + esc(g.id) + '" title="Remove game">&times;</button>' +
+        '<div class="gc-head"><span>' + esc(g.away) + ' @ ' + esc(g.home) + '</span><span class="gc-tip">' + esc(fmtTip(g.tip)) + '</span></div>' +
+        '<div class="gc-line">' + line + '</div>' + rows + '</div>';
+    }).join('');
+  }
+  function addGame(away, home, total, fav, spread, extra){
+    away = normTeam(away); home = normTeam(home);
+    if (!away || !home) return null;
+    var g = M.games.find(function(x){ return x.away === away && x.home === home; });
+    if (!g){ g = { id: away + '@' + home, away: away, home: home, total: 0, spread: 0, fav: 'pick', tip: null }; M.games.push(g); }
+    if (total != null) g.total = total;
+    if (fav != null) g.fav = fav;
+    if (spread != null) g.spread = Math.abs(spread);
+    if (extra) Object.assign(g, extra);
+    return g;
+  }
+  function gamesChanged(){ tagPlayers(); renderGames(); populateFilters(); renderTable(); renderTopPlayers(); saveState(); }
+
+  // ── Unabated game lines ──
+  function workerUrl(id){ return ($(id).value || '').trim().replace(/\/+$/, ''); }
+  function buildOddsMap(resp, isSpread){
+    var map = {};
+    if (!resp || !resp.data || !resp.data.odds) return map;
+    Object.values(resp.data.odds).forEach(function(lg){
+      var pre = (((lg || {}).periodTypes || {}).game || {}).pregame || {};
+      Object.values(pre).forEach(function(grp){
+        var eid = grp.eventId; if (!eid) return;
+        var sides = grp.sides || {}, lines = [];
+        Object.keys(sides).forEach(function(sk){
+          var mm = sk.match(/^si(\d+)/), idx = mm ? +mm[1] : -1, msl = sides[sk].marketSourceLines || {};
+          Object.keys(msl).forEach(function(sid){ if (msl[sid].points != null) lines.push({ idx: idx, pts: msl[sid].points, sid: sid }); });
+        });
+        // Pinnacle (source 1) first, then any book.
+        var pref = lines.filter(function(l){ return l.sid === '1'; }), use = pref.length ? pref : lines;
+        if (isSpread){
+          var neg = use.find(function(l){ return l.pts < 0; }), zero = use.find(function(l){ return l.pts === 0; });
+          if (neg) map[eid] = { spread: Math.abs(neg.pts), fav: neg.idx === 0 ? 'away' : 'home' };
+          else if (zero) map[eid] = { spread: 0, fav: 'pick' };
+        } else {
+          var t = use.find(function(l){ return l.pts > 150; });
+          if (t) map[eid] = t.pts;
+        }
+      });
+    });
+    return map;
+  }
+  function etDate(iso){ return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }); }
+  function eventTeams(ev){
+    var t = ev.eventTeams || [];
+    var a = t.find(function(x){ return x.sideIndex === 0; }) || t[0] || {}, h = t.find(function(x){ return x.sideIndex === 1; }) || t[1] || {};
+    return { away: teamFromName(a.name || ''), home: teamFromName(h.name || '') };
+  }
+  function poolGameKeys(){ var k = {}; M.players.forEach(function(p){ if (p.game) k[p.game] = 1; }); return k; }
+  function populateDates(){
+    var byDate = {};
+    (unabatedEvents || []).forEach(function(ev){ if (ev.eventStart) (byDate[etDate(ev.eventStart)] = byDate[etDate(ev.eventStart)] || []).push(ev); });
+    var keys = Object.keys(byDate).sort(), sel = $('unabatedDate'), pk = poolGameKeys(), best = null, bestHits = 0;
+    var today = etDate(new Date().toISOString());
+    sel.innerHTML = keys.map(function(d){
+      var evs = byDate[d], hits = evs.filter(function(ev){ var t = eventTeams(ev); return pk[t.away + '@' + t.home]; }).length;
+      if (hits > bestHits){ bestHits = hits; best = d; }
+      var dt = new Date(d + 'T12:00:00Z');
+      return '<option value="' + d + '">' + dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) + ' (' + evs.length + ' games' + (hits ? ', ' + hits + ' in your pool' : '') + ')</option>';
+    }).join('');
+    var pick = (M.date && byDate[M.date]) ? M.date : (best || keys.find(function(d){ return d >= today; }) || keys[0]);
+    if (pick) sel.value = pick;
+    return byDate;
+  }
+  var eventsByDate = {};
+  function applyUnabatedBoard(){
+    if (!unabatedEvents || !unabatedOdds) return;
+    var d = $('unabatedDate').value; M.date = d;
+    var evs = (eventsByDate[d] || []).slice().sort(function(a, b){ return new Date(a.eventStart) - new Date(b.eventStart); });
+    var pk = poolGameKeys(), havePool = Object.keys(pk).length > 0;
+    if (S.mode === 'sg'){
+      var gsel = $('unabatedGame'), prev = M.sgEvent || gsel.value;
+      gsel.innerHTML = '<option value="">Pick a game</option>' + evs.map(function(ev){ var t = eventTeams(ev); return '<option value="' + ev.eventId + '">' + t.away + ' @ ' + t.home + ' - ' + fmtTip(ev.eventStart) + '</option>'; }).join('');
+      var match = evs.find(function(ev){ var t = eventTeams(ev); return pk[t.away + '@' + t.home]; });
+      if (prev && evs.some(function(e){ return String(e.eventId) === String(prev); })) gsel.value = prev;
+      else if (match) gsel.value = match.eventId;
+      M.sgEvent = gsel.value;
+      evs = gsel.value ? evs.filter(function(e){ return String(e.eventId) === gsel.value; }) : [];
+    }
+    var added = 0, skipped = 0;
+    M.games = M.games.filter(function(g){ return !g.eid || evs.some(function(e){ return String(e.eventId) === g.eid; }); });
+    evs.forEach(function(ev){
+      var t = eventTeams(ev), key = t.away + '@' + t.home;
+      if (havePool && !pk[key]){ skipped++; return; }   // main slate: only the games in your FanDuel pool
+      var eid = String(ev.eventId), sm = unabatedOdds.spread[eid] || {}, tot = unabatedOdds.total[eid];
+      addGame(t.away, t.home, tot != null ? tot : null, sm.fav || null, sm.spread != null ? sm.spread : null, { tip: ev.eventStart, eid: eid });
+      added++;
+    });
+    $('unabatedStatus').textContent = added + ' game' + (added === 1 ? '' : 's') + ' loaded' + (skipped ? ' (' + skipped + ' not in your FanDuel pool skipped)' : '') + '.';
+    gamesChanged();
+  }
+  async function getJson(url, opts){ try { var r = await fetch(url, Object.assign({ cache: 'no-store' }, opts || {})); var j = await r.json().catch(function(){ return null; }); return r.ok ? j : (j || null); } catch(e){ return null; } }
+  async function loadUnabated(){
+    var u = workerUrl('unabatedWorkerUrl'), st = $('unabatedStatus');
+    if (!u){ st.textContent = 'Enter your Worker URL first.'; return; }
+    st.textContent = 'Fetching NBA lines...';
+    var res = await Promise.all([
+      getJson(u + '/event/nba/upcoming'),
+      getJson(u + '/market/nba/straight/odds?betTypeId=' + UNABATED_SPREAD_ID),
+      getJson(u + '/market/nba/straight/odds?betTypeId=' + UNABATED_TOTAL_ID)
+    ]);
+    if (!res[0]){ st.textContent = 'Could not reach Unabated through the Worker. Check the URL.'; return; }
+    unabatedEvents = Array.isArray(res[0]) ? res[0] : (res[0].data || []);
+    unabatedOdds = { spread: buildOddsMap(res[1], true), total: buildOddsMap(res[2], false) };
+    eventsByDate = populateDates();
+    applyUnabatedBoard();
+  }
+  async function refreshLines(){
+    if (!unabatedEvents){ return loadUnabated(); }
+    var u = workerUrl('unabatedWorkerUrl');
+    var res = await Promise.all([getJson(u + '/market/nba/straight/odds?betTypeId=' + UNABATED_SPREAD_ID), getJson(u + '/market/nba/straight/odds?betTypeId=' + UNABATED_TOTAL_ID)]);
+    unabatedOdds = { spread: buildOddsMap(res[0], true), total: buildOddsMap(res[1], false) };
+    var n = 0;
+    M.games.forEach(function(g){
+      if (!g.eid) return;
+      var sm = unabatedOdds.spread[g.eid], tot = unabatedOdds.total[g.eid];
+      if (sm){ g.spread = sm.spread; g.fav = sm.fav; }
+      if (tot != null) g.total = tot;
+      if (sm || tot != null) n++;
+    });
+    $('unabatedStatus').textContent = n + ' game' + (n === 1 ? '' : 's') + ' updated with the latest lines.';
+    gamesChanged();
+  }
+
+  // ═══ FanDuel CSV ══════════════════════════════════════════════════
+  function parseCsvText(text, fileName){
+    var res = Papa.parse(text, { header: true, skipEmptyLines: true });
+    var list = [];
+    res.data.forEach(function(r){
+      var k = {}; Object.keys(r).forEach(function(h){ k[h.trim().toLowerCase()] = r[h]; });
+      var name = (k['nickname'] || ((k['first name'] || '') + ' ' + (k['last name'] || ''))).trim();
+      var pos = String(k['position'] || '').trim().toUpperCase();
+      var team = normTeam(k['team']);
+      if (!name || !pos || !team) return;
+      var game = String(k['game'] || '').trim().toUpperCase().split('@').map(normTeam).join('@');
+      var inj = String(k['injury indicator'] || '').trim().toUpperCase();
+      list.push({
+        id: String(k['id'] || (name + '|' + team)).trim(), name: name, position: pos, positions: pos.split('/'),
+        team: team, opp: normTeam(k['opponent']), game: game,
+        salary: parseFloat(String(k['salary'] || '0').replace(/[^0-9.]/g, '')) || 0,
+        fppg: parseFloat(k['fppg']) || 0, played: parseInt(k['played'], 10) || 0,
+        inj: inj, injDet: String(k['injury details'] || '').trim()
+      });
+    });
+    return list;
+  }
+  function loadPool(list, fileName){
+    if (!list.length){ $('poolStatus').textContent = 'No players found in that file. Export the FanDuel NBA player list as CSV and try again.'; return; }
+    // Keep Top Players and lineups that still match by id or name+team.
+    var oldById = byId;
+    M.players = list; rebuildIndex();
+    var newTP = {};
+    Object.keys(M.topPlayers).forEach(function(id){
+      var old = oldById[id], fresh = byId[id] || (old && list.find(function(p){ return p.name === old.name && p.team === old.team; }));
+      if (fresh) newTP[fresh.id] = M.topPlayers[id];
+    });
+    M.topPlayers = newTP;
+    M.lineups = M.lineups.map(function(lu){ var o = {}; Object.keys(lu).forEach(function(s){ if (byId[lu[s]]) o[s] = lu[s]; }); return o; });
+    M.poolName = fileName || '';
+    // Games from the CSV (lines get filled in from Unabated).
+    var keys = {};
+    list.forEach(function(p){ if (p.game && p.game.indexOf('@') > 0) keys[p.game] = 1; });
+    M.games = M.games.filter(function(g){ return keys[g.away + '@' + g.home]; });
+    Object.keys(keys).forEach(function(k){ var t = k.split('@'); addGame(t[0], t[1]); });
+    var nOut = list.filter(function(p){ return p.inj === 'O'; }).length;
+    $('poolStatus').textContent = list.length + ' players loaded from ' + Object.keys(keys).length + ' games' + (nOut ? ' (' + nOut + ' listed Out, excluded automatically)' : '') + '.';
+    if (unabatedEvents) { eventsByDate = populateDates(); applyUnabatedBoard(); }
+    gamesChanged(); refreshLineupUI();
+  }
+
+  // ═══ Unabated props ═══════════════════════════════════════════════
+  function setStatus(id, msg){ var el = $(id); if (el) el.textContent = msg; syncMeta(); }
+  function syncMeta(){
+    var parts = ['propsStatus', 'kalshiStatus', 'polymarketStatus'].map(function(id){ return ($(id) || {}).textContent; }).filter(Boolean);
+    $('dataSourcesMeta').textContent = parts.join(' | ');
+  }
+  function ago(t){ if (!t) return ''; var m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + 'm ago' : Math.round(m / 60) + 'h ago'; }
+  async function fetchUnabatedProps(){
+    var u = workerUrl('unabatedWorkerUrl');
+    if (!u){ setStatus('propsStatus', 'Set the Proxy URL above first.'); return; }
+    var mode = S.mode;
+    setStatus('propsStatus', 'Loading players...');
+    var people = {}, cursor = null, guard = 0;
+    do {
+      var pr = await getJson(u + '/market/nba/props/people?_cb=' + Date.now() + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      if (!pr || !pr.data) break;
+      Object.assign(people, pr.data);
+      cursor = pr.pagination ? pr.pagination.nextCursor : null;
+      guard++;
+    } while (cursor && guard < 30);
+    setStatus('propsStatus', 'Loading all props in one request...');
+    // One unfiltered request: Unabated returns the wrong bet type when betTypeIds are requested back to back (found on NFL).
+    var resp = await getJson(u + '/market/nba/props/odds?_cb=' + Date.now());
+    var odds = resp && resp.data && resp.data.odds, lg = odds && (odds.nba || Object.values(odds)[0]);
+    var pre = lg && lg.periodTypes && lg.periodTypes.game && lg.periodTypes.game.pregame;
+    if (!pre){ setStatus('propsStatus', 'No NBA props came back. Check the Worker, or try closer to game day.'); return; }
+    if (mode !== S.mode){ setStatus('propsStatus', 'Load discarded: you switched modes. Load again here.'); return; }
+    rawUnabated = { people: people, pregame: pre, at: Date.now() };
+    window.lastRawUnabated = rawUnabated;
+    var needs = mapperRows().filter(function(r){ return !btMap[r.id] && r.n >= 8; });
+    computeUnabated(true);
+    if (needs.length) openMapper();
+  }
+  // Summaries of each prop type for the mapper.
+  function mapperRows(){
+    if (!rawUnabated) return [];
+    var by = {};
+    Object.values(rawUnabated.pregame).forEach(function(e){
+      if (e.betSubType) return;
+      var r = by[e.betTypeId] = by[e.betTypeId] || { id: String(e.betTypeId), n: 0, lines: [], samples: [] };
+      Object.values(e.sides || {}).forEach(function(sd){
+        if (sd.sideIndex === 1 || !sd.personId) return;
+        var msl = sd.marketSourceLines || {}, pts = null;
+        for (var i = 0; i < SPORTSBOOKS.length && pts == null; i++){ var l = msl[SPORTSBOOKS[i]]; if (l && l.points != null) pts = l.points; }
+        if (pts == null) Object.values(msl).some(function(l){ if (l && l.points != null){ pts = l.points; return true; } });
+        r.n++;
+        if (pts != null) r.lines.push(pts);
+        var pp = rawUnabated.people[sd.personId];
+        if (pp && pts != null && r.samples.length < 60) r.samples.push({ nm: pp.firstName + ' ' + pp.lastName, pts: pts });
+      });
+    });
+    return Object.values(by).map(function(r){
+      r.med = median(r.lines);
+      // Prefer well-known names as examples: players in the loaded pool, highest salary first.
+      var sal = {}; M.players.forEach(function(p){ sal[normalizeName(p.name)] = p.salary; });
+      r.samples.sort(function(a, b){ return (sal[normalizeName(b.nm)] || 0) - (sal[normalizeName(a.nm)] || 0); });
+      return r;
+    }).sort(function(a, b){ return b.n - a.n; });
+  }
+  function guessStat(r){
+    var m = r.med; if (m == null) return 'ignore';
+    if (m >= 21) return 'pra';
+    if (m >= 9.5) return 'pts';
+    if (m >= 4.5) return 'reb';
+    if (m >= 2.5) return 'ast';
+    if (m >= 1.25) return 'fg3m';
+    return 'ignore';
+  }
+  function openMapper(){
+    var rows = mapperRows();
+    if (!rows.length){ setStatus('propsStatus', 'Load Unabated props first, then map the types.'); return; }
+    var opts = ['ignore'].concat(Object.keys(STAT_KEYS));
+    // Two types guessed as the same stat: the one with the higher typical line is the combo/bigger stat.
+    var UP = { pts: 'pra', ast: 'reb', fg3m: 'ast' }, taken = {};
+    rows.filter(function(r){ return r.n >= 8; }).sort(function(a, b){ return (b.med || 0) - (a.med || 0); }).forEach(function(r){ r.guess = guessStat(r); });
+    rows.forEach(function(r){ if (!r.guess) r.guess = guessStat(r); });
+    rows.slice().sort(function(a, b){ return (a.med || 0) - (b.med || 0); }).forEach(function(r){
+      if (btMap[r.id] || r.guess === 'ignore') return;
+      while (taken[r.guess] && UP[r.guess]) r.guess = UP[r.guess];
+      taken[r.guess] = 1;
+    });
+    $('mapperTbl').innerHTML = '<tr><th>Type id</th><th>Players</th><th>Typical line</th><th style="text-align:left;">Examples</th><th>Stat</th></tr>' +
+      rows.map(function(r){
+        var cur = btMap[r.id], g = cur || r.guess;
+        return '<tr><td class="mono">' + esc(r.id) + '</td><td class="mono">' + r.n + '</td><td class="mono">' + (r.med == null ? '-' : r.med) + '</td>' +
+          '<td class="smp">' + r.samples.slice(0, 5).map(function(s){ return esc(s.nm) + ' ' + s.pts; }).join(', ') + '</td>' +
+          '<td><select data-bt="' + esc(r.id) + '">' + opts.map(function(o){ return '<option value="' + o + '"' + (o === g ? ' selected' : '') + '>' + (o === 'ignore' ? 'Ignore' : STAT_KEYS[o]) + '</option>'; }).join('') + '</select>' +
+          (cur ? '' : ' <span style="color:var(--amber);font-size:11px;">guess</span>') + '</td></tr>';
+      }).join('');
+    $('swapSidesChk').checked = swapSides;
+    $('mapper').classList.add('open');
+  }
+  function saveMapper(){
+    document.querySelectorAll('#mapperTbl select[data-bt]').forEach(function(s){ btMap[s.getAttribute('data-bt')] = s.value; });
+    swapSides = $('swapSidesChk').checked;
+    try { localStorage.setItem(BTMAP_KEY, JSON.stringify(btMap)); localStorage.setItem(BTMAP_KEY + '.swap', swapSides ? '1' : '0'); } catch(e){}
+    $('mapper').classList.remove('open');
+    if (rawUnabated) computeUnabated(false);
+  }
+  // Fair (de-vigged) expected value of one stat across books. Each book's Over is de-vigged
+  // against its Under on the same line, turned into an expected stat, then the median is taken.
+  function consensusMean(stat, overMsl, underMsl){
+    var means = [], books = [];
+    SPORTSBOOKS.forEach(function(src){
+      var o = overMsl && overMsl[src]; if (!o || o.statusId === 3 || o.price == null || o.points == null) return;
+      var pO = americanToProb(o.price); if (pO == null) return;
+      var un = underMsl && underMsl[src], pU = (un && un.points === o.points && un.price != null) ? americanToProb(un.price) : null;
+      var fair = pU != null ? pO / (pO + pU) : Math.min(0.97, pO / 1.045);
+      var mu = statMeanFromLine(stat, o.points, fair);
+      if (mu != null){ means.push(mu); books.push(BOOK_NAMES[src] + ' ' + o.points); }
+    });
+    if (!means.length) return null;
+    return { mean: median(means), books: books };
+  }
+  function computeUnabated(isNewPull){
+    if (!rawUnabated) return;
+    var over = {}, under = {}, alts = {};
+    var unmapped = {};
+    Object.values(rawUnabated.pregame).forEach(function(e){
+      var key = btMap[e.betTypeId];
+      if (!key){ unmapped[e.betTypeId] = 1; return; }
+      if (key === 'ignore') return;
+      Object.values(e.sides || {}).forEach(function(sd){
+        if (!sd.personId) return;
+        var isOver = swapSides ? sd.sideIndex === 1 : sd.sideIndex !== 1;
+        if (e.betSubType){
+          if (!isOver) return;
+          var a = (alts[sd.personId] = alts[sd.personId] || {}); (a[key] = a[key] || []).push(sd.marketSourceLines);
+          return;
+        }
+        var tgt = isOver ? over : under;
+        (tgt[sd.personId] = tgt[sd.personId] || {})[key] = sd.marketSourceLines;
+      });
+    });
+    var pool = {}; M.players.forEach(function(p){ pool[normalizeName(p.name)] = p; });
+    var out = {}, kept = 0, partial = 0;
+    Object.keys(over).forEach(function(pid){
+      var person = rawUnabated.people[pid]; if (!person) return;
+      var nm = normalizeName(person.firstName + ' ' + person.lastName);
+      if (M.players.length && !pool[nm]) return;
+      var means = {}, books = [];
+      Object.keys(over[pid]).forEach(function(stat){
+        var c = consensusMean(stat, over[pid][stat], under[pid] && under[pid][stat]);
+        if (c){ means[stat] = c.mean; if (stat === 'pts') books = c.books; }
+      });
+      // Alt-line fallback for a stat with no standard line: the alt priced closest to 50/50.
+      Object.keys((alts[pid] || {})).forEach(function(stat){
+        if (means[stat] != null) return;
+        var best = null, bd = 1;
+        alts[pid][stat].forEach(function(msl){ SPORTSBOOKS.forEach(function(src){
+          var l = msl && msl[src]; if (!l) return;
+          (l.alternateLines && l.alternateLines.length ? l.alternateLines : [l]).forEach(function(a){
+            var pts = a.points != null ? a.points : l.points, pr = americanToProb(a.price);
+            if (pts == null || pr == null) return;
+            var fair = Math.min(0.97, pr / 1.045);
+            if (Math.abs(fair - 0.5) < bd){ bd = Math.abs(fair - 0.5); best = { pts: pts, p: fair }; }
+          });
+        }); });
+        if (best && bd < 0.25) means[stat] = statMeanFromLine(stat, best.pts, best.p);
+      });
+      var pl = pool[nm];
+      var pj = buildProjection(means, pl ? pl.position : '');
+      if (!pj){ if (Object.keys(means).length) partial++; return; }
+      pj.books = books.join(', ');
+      out[nm] = pj; kept++;
+    });
+    if (isNewPull){
+      // Late-news tracking: remember the previous load's numbers to show what moved.
+      var prev = {}; Object.keys(M.unabated || {}).forEach(function(k){ prev[k] = M.unabated[k].fp; });
+      M.prevUnabated = Object.keys(prev).length ? { at: M.loadedAt.unabated || null, fp: prev } : M.prevUnabated;
+      M.loadedAt.unabated = rawUnabated.at;
+    }
+    M.unabated = out;
+    var nUnm = Object.keys(unmapped).length;
+    setStatus('propsStatus', kept + ' players (' + ago(M.loadedAt.unabated) + ')' + (partial ? ', ' + partial + ' with incomplete props skipped' : '') + (nUnm ? ' - ' + nUnm + ' prop type(s) unmapped' : ''));
+    renderTable(); renderTopPlayers(); refreshLineupUI(); saveState();
+  }
+  function moveInfo(p){
+    var pv = M.prevUnabated; if (!pv || !pv.fp) return null;
+    var n = normalizeName(p.name), was = pv.fp[n], now = M.unabated[n];
+    if (was != null && !now) return { pulled: true };
+    if (was != null && now && Math.abs(now.fp - was) >= 1.5) return { d: now.fp - was };
+    return null;
+  }
+
+  // ═══ Kalshi ═══════════════════════════════════════════════════════
+  var KALSHI_SERIES = [
+    { re: /^KXNBAPTS(PROT)?$/, key: 'pts' }, { re: /^KXNBAREB(PROT)?$/, key: 'reb' }, { re: /^KXNBAAST(PROT)?$/, key: 'ast' },
+    { re: /^KXNBAPRA(PROT)?$/, key: 'pra' }, { re: /^KXNBASTL(PROT)?$/, key: 'stl' }, { re: /^KXNBABLK(PROT)?$/, key: 'blk' },
+    { re: /^KXNBA(TO|TOV)(PROT)?$/, key: 'to' }, { re: /^KXNBA3PT(PROT)?$/, key: 'fg3m' }
+  ];
+  var NAME_SHAPE = /^[A-Za-z.'\-]+(\s+[A-Za-z.'\-]+)+$/;
+  function kalshiName(mkt){
+    var t = mkt.title || '', i = t.indexOf(':');
+    if (i > 0){ var n = t.slice(0, i).trim(); if (NAME_SHAPE.test(n)) return n; }
+    var w = /^Will\s+(.+?)\s+(score|record|have|make|get)\b/i.exec(t); if (w && NAME_SHAPE.test(w[1].trim())) return w[1].trim();
+    var s = (mkt.yes_sub_title || '').trim().split(':')[0].trim(); if (NAME_SHAPE.test(s)) return s;
+    return null;
+  }
+  // The line L such that YES means stat > L.
+  function kalshiLine(mkt){
+    var txt = (mkt.yes_sub_title || '') + ' ' + (mkt.title || ''), m = /(\d+(?:\.\d+)?)\s*\+/.exec(txt);
+    if (m) return parseFloat(m[1]) - 0.5;
+    if (mkt.floor_strike != null){ var f = parseFloat(mkt.floor_strike); if (isNaN(f)) return null; return mkt.strike_type === 'greater' ? f : f - 0.5; }
+    return null;
+  }
+  async function kalshiJson(url){
+    for (var a = 0; a < 2; a++){
+      try {
+        var r = await fetch(url, { cache: 'no-store' }), b = await r.json().catch(function(){ return null; });
+        if (r.ok && b && !b.error) return b;
+      } catch(e){}
+      await sleep(800);
+    }
+    return null;
+  }
+  async function kalshiPages(base, path){
+    var out = [], cursor = null, g = 0, failed = false;
+    do {
+      var r = await kalshiJson(base + path + (path.indexOf('?') < 0 ? '?' : '&') + '_cb=' + Date.now() + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      if (!r){ failed = true; break; }
+      out.push(r); cursor = r.cursor || null; g++;
+    } while (cursor && g < 20);
+    return { pages: out, failed: failed };
+  }
+  var MON = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
+  // Pick, per player and stat, the rung priced closest to 50% from his own team's next game,
+  // ignoring dead quotes. Returns {stat: mean}.
+  function ladderMeans(cands, player){
+    var out = {};
+    var now = new Date(), today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    var codes = player ? teamCodes(player.team) : null;
+    Object.keys(cands).forEach(function(stat){
+      var list = cands[stat].filter(function(c){ return c.date == null || c.date >= today; });
+      if (codes) { var mine = list.filter(function(c){ return !c.teams || codes.some(function(t){ return c.teams.indexOf(t) === 0 || c.teams.slice(-t.length) === t; }); }); if (mine.length) list = mine; }
+      var dated = list.filter(function(c){ return c.date != null; });
+      if (dated.length){ var minD = Math.min.apply(null, dated.map(function(c){ return c.date; })); list = list.filter(function(c){ return c.date == null || c.date === minD; }); }
+      var main = list.filter(function(c){ return !c.prot; }); if (main.length) list = main;
+      var good = list.filter(function(c){ return c.q === 0; }); if (good.length) list = good;
+      list = list.filter(function(c){ return c.prob >= 0.1 && c.prob <= 0.9; });
+      var best = null, bd = 1;
+      list.forEach(function(c){ var d = Math.abs(c.prob - 0.5); if (d < bd){ bd = d; best = c; } });
+      if (best) out[stat] = statMeanFromLine(stat, best.L, best.prob);
+    });
+    return out;
+  }
+  function quoteProb(bid, ask, last){
+    var both = bid != null && ask != null && !isNaN(bid) && !isNaN(ask) && bid > 0 && ask > 0;
+    if (both) return { prob: (bid + ask) / 2, q: (ask - bid) <= 0.15 ? 0 : 2 };
+    if (last != null && !isNaN(last) && last > 0 && last < 1) return { prob: last, q: 1 };
+    return null;
+  }
+  async function fetchKalshi(){
+    var u = workerUrl('kalshiWorkerUrl'); if (!u){ setStatus('kalshiStatus', 'Set the Kalshi proxy URL first.'); return; }
+    var mode = S.mode;
+    setStatus('kalshiStatus', 'Kalshi: finding NBA prop markets...');
+    var sr = await kalshiPages(u, '/series?category=Sports&limit=200'), series = [], skipped = [];
+    sr.pages.forEach(function(pg){ (pg.series || []).forEach(function(s){
+      var t = s.ticker || ''; if (t.indexOf('KXNBA') !== 0) return;
+      var m = KALSHI_SERIES.find(function(x){ return x.re.test(t); });
+      if (m) series.push({ ticker: t, key: m.key, prot: /PROT$/.test(t) }); else skipped.push(t);
+    }); });
+    if (skipped.length) console.log('Kalshi NBA series not used: ' + skipped.join(', '));
+    if (!series.length){ setStatus('kalshiStatus', sr.failed ? 'Kalshi: series lookup failed, try again shortly.' : 'Kalshi: no NBA prop series open right now.'); return; }
+    var cands = {}, diag = { markets: 0, kept: 0, noName: 0, noLine: 0, noPrice: 0 }, failed = 0, queue = series.slice();
+    async function worker(){
+      while (queue.length){
+        var rs = queue.shift();
+        var res = await kalshiPages(u, '/events?series_ticker=' + rs.ticker + '&status=open&with_nested_markets=true&limit=200');
+        if (res.failed) failed++;
+        res.pages.forEach(function(pg){ (pg.events || []).forEach(function(ev){ (ev.markets || []).forEach(function(mk){
+          diag.markets++;
+          var nm = kalshiName(mk); if (!nm){ diag.noName++; return; }
+          var L = kalshiLine(mk); if (L == null){ diag.noLine++; return; }
+          var bid = mk.yes_bid_dollars != null ? parseFloat(mk.yes_bid_dollars) : null, ask = mk.yes_ask_dollars != null ? parseFloat(mk.yes_ask_dollars) : null;
+          var last = mk.last_price_dollars != null ? parseFloat(mk.last_price_dollars) : null;
+          var qp = quoteProb(bid, ask, last); if (!qp){ diag.noPrice++; return; }
+          var tk = /-(\d{2})([A-Z]{3})(\d{2})([A-Z]+)$/.exec(ev.event_ticker || '') || /-(\d{2})([A-Z]{3})(\d{2})([A-Z]+)-/.exec(mk.ticker || '');
+          var date = tk && MON[tk[2]] != null ? Date.UTC(2000 + +tk[1], MON[tk[2]], +tk[3]) : null;
+          var n = normalizeName(nm);
+          ((cands[n] = cands[n] || {})[rs.key] = cands[n][rs.key] || []).push({ L: L, prob: qp.prob, q: qp.q, date: date, teams: tk ? tk[4] : null, prot: rs.prot });
+          diag.kept++;
+        }); }); });
+        setStatus('kalshiStatus', 'Kalshi: loading markets (' + (series.length - queue.length) + ' of ' + series.length + ')...');
+      }
+    }
+    await Promise.all([worker(), worker(), worker()]);
+    if (mode !== S.mode){ setStatus('kalshiStatus', 'Kalshi load discarded: you switched modes.'); return; }
+    var pool = {}; M.players.forEach(function(p){ pool[normalizeName(p.name)] = p; });
+    var out = {}, kept = 0;
+    Object.keys(cands).forEach(function(n){
+      if (M.players.length && !pool[n]) return;
+      var pj = buildProjection(ladderMeans(cands[n], pool[n]), pool[n] ? pool[n].position : '');
+      if (pj){ out[n] = pj; kept++; }
+    });
+    M.kalshi = out; M.loadedAt.kalshi = Date.now();
+    console.log('Kalshi NBA: ' + diag.markets + ' markets, ' + diag.kept + ' kept, ' + diag.noName + ' no name, ' + diag.noLine + ' no line, ' + diag.noPrice + ' no price.');
+    setStatus('kalshiStatus', 'Kalshi: ' + kept + ' players (' + ago(M.loadedAt.kalshi) + ')' + (failed ? ', ' + failed + ' group(s) failed' : ''));
+    renderTable(); renderTopPlayers(); refreshLineupUI(); saveState();
+  }
+
+  // ═══ Polymarket ═══════════════════════════════════════════════════
+  function polyStat(t){
+    t = String(t || '').toLowerCase();
+    if (t.indexOf('basketball') < 0 && t.indexOf('nba') < 0) return null;
+    if (/points_rebounds_assists|pra/.test(t)) return 'pra';
+    if (/points_rebounds|pts_reb/.test(t)) return 'pr';
+    if (/points_assists|pts_ast/.test(t)) return 'pa';
+    if (/rebounds_assists|reb_ast/.test(t)) return 'ra';
+    if (/three|3pt|threes/.test(t)) return 'fg3m';
+    if (/steals_blocks|stocks/.test(t)) return 'stocks';
+    if (/rebound/.test(t)) return 'reb';
+    if (/assist/.test(t)) return 'ast';
+    if (/steal/.test(t)) return 'stl';
+    if (/block/.test(t)) return 'blk';
+    if (/turnover/.test(t)) return 'to';
+    if (/point/.test(t)) return 'pts';
+    return null;
+  }
+  async function fetchPolymarket(){
+    var u = workerUrl('polymarketWorkerUrl'); if (!u){ setStatus('polymarketStatus', 'Set the Polymarket proxy URL first.'); return; }
+    var mode = S.mode;
+    setStatus('polymarketStatus', 'Polymarket: finding NBA games...');
+    var evb = await getJson(u + '/events-list?league=nba&limit=200&_cb=' + Date.now());
+    var events = (evb && evb.events) || [];
+    var now = Date.now();
+    var ids = events.filter(function(e){ var t = e.startDate ? Date.parse(e.startDate) : NaN; return isNaN(t) || (t > now - 12 * 3600000 && t < now + 3 * 86400000); })
+                    .map(function(e){ return parseInt(e.id, 10); }).filter(function(n){ return !isNaN(n); });
+    if (!ids.length){ setStatus('polymarketStatus', 'Polymarket: no NBA games found' + (evb ? ' in the next 3 days.' : ' (proxy did not answer).')); return; }
+    var markets = [], q = ids.slice(), missingRoute = false;
+    async function w(){ while (q.length && !missingRoute){ var id = q.shift(); try {
+      var r = await fetch(u + '/event-markets?id=' + id + '&_cb=' + Date.now(), { cache: 'no-store' });
+      if (r.status === 404){ missingRoute = true; return; }
+      var j = await r.json().catch(function(){ return null; }); if (r.ok && j) markets = markets.concat(j.markets || []);
+    } catch(e){} } }
+    await Promise.all([w(), w(), w(), w()]);
+    if (missingRoute || !markets.length){
+      for (var i = 0; i < ids.length; i += 25){
+        var b = await getJson(u + '/player-props', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events: { event_ids: ids.slice(i, i + 25), limit_per_event: 500 }, combo_enabled_only: false }) });
+        if (b && b.bag && b.bag.markets) markets = markets.concat(b.bag.markets);
+      }
+    }
+    if (mode !== S.mode){ setStatus('polymarketStatus', 'Polymarket load discarded: you switched modes.'); return; }
+    var cands = {}, unk = {};
+    markets.forEach(function(mk){
+      var stat = polyStat(mk.sportsMarketType); if (!stat){ unk[mk.sportsMarketType] = (unk[mk.sportsMarketType] || 0) + 1; return; }
+      var nm = mk.metadata && mk.metadata.playerName; if (!nm) return;
+      var line = parseFloat(mk.line); if (isNaN(line)) return;
+      if (Number.isInteger(line) && /\+\s*$/.test((mk.metadata && mk.metadata.lineLabel) || '')) line -= 0.5;
+      var bid = mk.bestBidQuote ? parseFloat(mk.bestBidQuote.value) : null, ask = mk.bestAskQuote ? parseFloat(mk.bestAskQuote.value) : null;
+      var last = null; try { var oc = JSON.parse(mk.outcomes || '[]'), op = JSON.parse(mk.outcomePrices || '[]'), yi = oc.indexOf('Yes'); if (yi >= 0) last = parseFloat(op[yi]); } catch(e){}
+      var qp = quoteProb(bid, ask, last); if (!qp) return;
+      var sm = /-nba-([a-z]{2,3})-([a-z]{2,3})-(\d{4})-(\d{2})-(\d{2})/.exec(String(mk.slug || ''));
+      var n = normalizeName(nm);
+      ((cands[n] = cands[n] || {})[stat] = cands[n][stat] || []).push({ L: line, prob: qp.prob, q: qp.q, date: sm ? Date.UTC(+sm[3], +sm[4] - 1, +sm[5]) : null, teams: sm ? (sm[1] + sm[2]).toUpperCase() : null });
+    });
+    if (Object.keys(unk).length) console.log('Polymarket market types not used:', unk);
+    var pool = {}; M.players.forEach(function(p){ pool[normalizeName(p.name)] = p; });
+    var out = {}, kept = 0;
+    Object.keys(cands).forEach(function(n){
+      if (M.players.length && !pool[n]) return;
+      var pj = buildProjection(ladderMeans(cands[n], pool[n]), pool[n] ? pool[n].position : '');
+      if (pj){ out[n] = pj; kept++; }
+    });
+    M.poly = out; M.loadedAt.poly = Date.now();
+    setStatus('polymarketStatus', 'Polymarket: ' + kept + ' players (' + ago(M.loadedAt.poly) + ')');
+    renderTable(); renderTopPlayers(); refreshLineupUI(); saveState();
+  }
+
+  // ═══ Player pool table ════════════════════════════════════════════
+  function populateFilters(){
+    var teams = {}, games = {};
+    M.players.forEach(function(p){ teams[p.team] = 1; if (p.game) games[p.game] = 1; });
+    function fillSel(id, label, vals){ var s = $(id), cur = s.value; s.innerHTML = '<option value="">' + label + '</option>' + vals.map(function(v){ return '<option>' + esc(v) + '</option>'; }).join(''); if (vals.indexOf(cur) >= 0) s.value = cur; }
+    fillSel('teamFilter', 'All teams', Object.keys(teams).sort());
+    fillSel('gameFilter', 'All games', Object.keys(games).sort());
+    var tf = $('tagFilter'), ct = tf.value;
+    tf.innerHTML = '<option value="">All script tags</option>' + Object.keys(TAGS).map(function(k){ return '<option value="' + k + '">' + TAGS[k].label + '</option>'; }).join('');
+    tf.value = ct;
+  }
+  function inLineupIds(){ var s = {}; var lu = M.lineups[M.activeIdx] || {}; Object.keys(lu).forEach(function(k){ s[lu[k]] = k; }); return s; }
+  function rowVal(p, key){
+    switch (key){
+      case 'mkt': var u = M.unabated[normalizeName(p.name)]; return u ? u.fp : -1;
+      case 'pred': var pr = prediction(p); return pr ? pr.fp : -1;
+      case 'proj': return proj(p);
+      case 'value': return p.salary ? proj(p) / (p.salary / 1000) : 0;
+      case 'x5': return p.salary ? (p.salary / 1000) * 5 - proj(p) : 0;
+      case 'name': case 'team': case 'opp': case 'tag': return String(p[key] || '');
+      case 'position': return (POS_ORDER[p.positions[0]] || 0) + p.position;
+      default: var v = p[key]; return v == null ? -999 : v;
+    }
+  }
+  function renderTable(){
+    var body = $('poolBody'), ps = M.players;
+    $('poolEmpty').style.display = ps.length ? 'none' : '';
+    var q = ($('searchBox').value || '').toLowerCase(), pos = $('posFilter').value, tm = $('teamFilter').value, gm = $('gameFilter').value, tg = $('tagFilter').value;
+    var mktOnly = $('mktOnlyFilter').checked, moved = $('movedFilter').checked, showOut = $('showOutFilter').checked;
+    var lu = inLineupIds();
+    var rows = ps.filter(function(p){
+      if (!showOut && isOut(p)) return false;
+      if (q && (p.name + ' ' + p.team).toLowerCase().indexOf(q) < 0) return false;
+      if (pos && p.positions.indexOf(pos) < 0) return false;
+      if (tm && p.team !== tm) return false;
+      if (gm && p.game !== gm) return false;
+      if (tg && p.tag !== tg) return false;
+      if (mktOnly && !market(p)) return false;
+      if (moved && !moveInfo(p)) return false;
+      return true;
+    });
+    var k = S.sort.key, dir = S.sort.dir;
+    rows.sort(function(a, b){ var x = rowVal(a, k), y = rowVal(b, k); return (typeof x === 'string' ? x.localeCompare(y) : x - y) * dir; });
+    document.querySelectorAll('#poolTable th[data-key]').forEach(function(h){ h.classList.toggle('sorted', h.getAttribute('data-key') === k); });
+    $('rowCount').textContent = rows.length + ' of ' + ps.length + ' players';
+    body.innerHTML = rows.map(function(p){
+      var n = normalizeName(p.name), u = M.unabated[n], pr = prediction(p), pj = proj(p), t = TAGS[p.tag] || TAGS.unmatched;
+      var mv = moveInfo(p), mvHtml = '';
+      if (mv && mv.pulled) mvHtml = '<span class="mv-pulled" title="Had props on the previous load; now pulled (often injury news)">PULLED</span>';
+      else if (mv) mvHtml = '<span class="' + (mv.d > 0 ? 'mv-up' : 'mv-dn') + '" title="Change since the previous props load">' + (mv.d > 0 ? '&#9650;' : '&#9660;') + Math.abs(mv.d).toFixed(1) + '</span>';
+      var predTip = pr ? pr.parts.map(function(x){ return projTooltip(x.d, x.src); }).join('\n\n') : 'No Kalshi or Polymarket number for this player.';
+      if (pr && pr.parts.length === 2) predTip = 'Average of Kalshi ' + pr.parts[0].fp.toFixed(1) + ' and Polymarket ' + pr.parts[1].fp.toFixed(1) + '\n\n' + predTip;
+      var val = p.salary ? pj / (p.salary / 1000) : 0, x5 = p.salary ? (p.salary / 1000) * 5 - pj : 0;
+      var injB = p.inj ? '<span class="inj ' + esc(p.inj) + '" title="' + esc(p.injDet || p.inj) + '">' + esc(p.inj) + '</span>' : '';
+      var top = !!M.topPlayers[p.id], marked = isMarkedOut(p);
+      return '<tr data-id="' + esc(p.id) + '" class="' + (isOut(p) ? 'is-out ' : '') + (lu[p.id] ? 'in-lu' : '') + '">' +
+        '<td><button class="star-btn' + (top ? ' on' : '') + '" data-star="' + esc(p.id) + '" title="' + (top ? 'Remove from' : 'Add to') + ' Top Players">' + (top ? '&#9733;' : '&#9734;') + '</button></td>' +
+        '<td class="pl-name" data-add="' + esc(p.id) + '" title="Click to add to the current lineup">' + esc(p.name) + injB + '</td>' +
+        '<td>' + esc(p.position) + '</td><td>' + esc(p.team) + '</td><td>' + esc(p.opp) + '</td>' +
+        '<td class="mono">' + money(p.salary) + '</td><td class="mono">' + p.fppg.toFixed(1) + '</td>' +
+        '<td class="mono" style="color:' + (u ? 'var(--teal)' : 'var(--muted)') + ';cursor:help;white-space:nowrap;" title="' + esc(projTooltip(u, 'Unabated')) + '">' + (u ? u.fp.toFixed(1) + (u.approx ? '*' : '') : '&mdash;') + mvHtml + '</td>' +
+        '<td class="mono" style="color:' + (pr ? 'var(--gold)' : 'var(--muted)') + ';cursor:help;" title="' + esc(predTip) + '">' + (pr ? pr.fp.toFixed(1) : '&mdash;') + '</td>' +
+        '<td class="mono" style="font-weight:600;" title="' + esc(projSourceUsed(p)) + '">' + pj.toFixed(1) + '</td>' +
+        '<td class="mono">' + val.toFixed(2) + '</td>' +
+        '<td class="mono" style="color:' + (x5 <= 0 ? 'var(--gold)' : x5 <= 3 ? 'var(--teal)' : 'var(--muted)') + ';">' + (x5 > 0 ? '+' : '') + x5.toFixed(1) + '</td>' +
+        '<td class="mono">' + (p.teamImplied == null ? '&mdash;' : p.teamImplied.toFixed(1)) + '</td>' +
+        '<td class="mono">' + (p.oppImplied == null ? '&mdash;' : p.oppImplied.toFixed(1)) + '</td>' +
+        '<td class="mono">' + (p.spread == null ? '&mdash;' : (p.spread > 0 ? '+' : '') + p.spread) + '</td>' +
+        '<td><span class="ntag" style="color:' + t.color + ';background:' + t.bg + ';">' + t.label + '</span></td>' +
+        '<td>' + (p.inj === 'O' ? '<span style="font-size:11px;color:var(--brick);">FD Out</span>' : '<button class="out-btn' + (marked ? ' on' : '') + '" data-out="' + esc(p.id) + '">' + (marked ? 'Out' : 'Mark') + '</button>') + '</td></tr>';
+    }).join('');
+  }
+
+  // ═══ Top Players ══════════════════════════════════════════════════
+  function toggleTop(id){
+    if (M.topPlayers[id]) delete M.topPlayers[id];
+    else { var mx = 0; Object.values(M.topPlayers).forEach(function(t){ mx = Math.max(mx, t.rank || 0); }); M.topPlayers[id] = { tier: 0, rank: mx + 1 }; }
+    renderTable(); renderTopPlayers(); saveState();
+  }
+  function renderTopPlayers(){
+    var ids = Object.keys(M.topPlayers).filter(function(id){ return byId[id]; });
+    $('tpEmpty').style.display = ids.length ? 'none' : '';
+    var posTabs = ['', 'PG', 'SG', 'SF', 'PF', 'C'];
+    $('tpTabs').innerHTML = ids.length ? posTabs.map(function(ps){
+      var n = ids.filter(function(id){ return !ps || byId[id].positions.indexOf(ps) >= 0; }).length;
+      return '<button data-tppos="' + ps + '" class="' + (S.tpPos === ps ? 'on' : '') + '">' + (ps || 'All') + ' (' + n + ')</button>';
+    }).join('') : '';
+    if (!ids.length){ $('tpTable').innerHTML = ''; return; }
+    var list = ids.filter(function(id){ return !S.tpPos || byId[id].positions.indexOf(S.tpPos) >= 0; }).map(function(id){ return byId[id]; });
+    var lu = inLineupIds(), html = '<tr><th>Tier</th><th>Pos</th><th style="text-align:left;">Player</th><th>Team</th><th>Salary</th><th>Proj</th><th>Mkt</th><th>Pred</th><th>Value</th><th>Team total</th><th>Script</th><th>Rank</th><th>Set tier</th><th></th><th></th></tr>';
+    [1, 2, 3, 0].forEach(function(tier){
+      var grp = list.filter(function(p){ return (M.topPlayers[p.id].tier || 0) === tier; })
+                    .sort(function(a, b){ return (M.topPlayers[a.id].rank || 0) - (M.topPlayers[b.id].rank || 0); });
+      if (!grp.length) return;
+      html += '<tr class="tp-tier-hdr-row"><td colspan="15"><span class="tp-tier-badge t' + tier + '">' + (tier || '&mdash;') + '</span> ' + (tier ? 'Tier ' + tier : 'Untiered') + ' (' + grp.length + ')</td></tr>';
+      grp.forEach(function(p){
+        var n = normalizeName(p.name), u = M.unabated[n], pr = prediction(p), pj = proj(p), t = TAGS[p.tag] || TAGS.unmatched;
+        html += '<tr><td><span class="tp-tier-badge t' + tier + '">' + (tier || '&mdash;') + '</span></td><td>' + esc(p.position) + '</td>' +
+          '<td class="nm">' + esc(p.name) + (p.inj ? '<span class="inj ' + esc(p.inj) + '">' + esc(p.inj) + '</span>' : '') + '</td><td>' + esc(p.team) + '</td>' +
+          '<td class="mono">' + money(p.salary) + '</td><td class="mono" style="font-weight:600;">' + pj.toFixed(1) + '</td>' +
+          '<td class="mono" style="color:var(--teal);">' + (u ? u.fp.toFixed(1) : '&mdash;') + '</td><td class="mono" style="color:var(--gold);">' + (pr ? pr.fp.toFixed(1) : '&mdash;') + '</td>' +
+          '<td class="mono">' + (p.salary ? (pj / (p.salary / 1000)).toFixed(2) : '') + '</td><td class="mono">' + (p.teamImplied == null ? '&mdash;' : p.teamImplied.toFixed(1)) + '</td>' +
+          '<td><span class="ntag" style="color:' + t.color + ';background:' + t.bg + ';">' + t.label + '</span></td>' +
+          '<td><button class="rk-btn" data-rk="' + esc(p.id) + '" data-d="-1" title="Move up">&#9650;</button><button class="rk-btn" data-rk="' + esc(p.id) + '" data-d="1" title="Move down">&#9660;</button></td>' +
+          '<td><div class="tp-tier-btns">' + [1, 2, 3].map(function(x){ return '<button class="tp-tier-btn' + (tier === x ? ' active-t' + x : '') + '" data-settier="' + esc(p.id) + '" data-tier="' + x + '">' + x + '</button>'; }).join('') + '</div></td>' +
+          '<td><button class="row-btn add" data-add="' + esc(p.id) + '"' + (lu[p.id] ? ' disabled' : '') + '>' + (lu[p.id] ? 'In LU' : '+ Add') + '</button></td>' +
+          '<td><button class="tp-rm" data-star="' + esc(p.id) + '" title="Remove">&times;</button></td></tr>';
+      });
+    });
+    $('tpTable').innerHTML = html;
+  }
+  function moveRank(id, d){
+    var t = M.topPlayers[id]; if (!t) return;
+    var grp = Object.keys(M.topPlayers).filter(function(k){ return byId[k] && (M.topPlayers[k].tier || 0) === (t.tier || 0); })
+                    .sort(function(a, b){ return (M.topPlayers[a].rank || 0) - (M.topPlayers[b].rank || 0); });
+    var i = grp.indexOf(id), j = i + d; if (j < 0 || j >= grp.length) return;
+    var tmp = grp[i]; grp[i] = grp[j]; grp[j] = tmp;
+    grp.forEach(function(k, ix){ M.topPlayers[k].rank = ix + 1; });
+    renderTopPlayers(); saveState();
+  }
+
+  // ═══ Lineups ══════════════════════════════════════════════════════
+  function cap(){ return parseFloat($('capInput').value) || 60000; }
+  function eligible(p, slot){ return !slot.elig || p.positions.some(function(x){ return slot.elig.indexOf(x) >= 0; }); }
+  function slotMult(slot){ return slot.mult || 1; }
+  function curLineup(){ if (!M.lineups[M.activeIdx]) M.lineups[M.activeIdx] = {}; return M.lineups[M.activeIdx]; }
+  function luStats(lu){
+    var sal = 0, pts = 0;
+    slots().forEach(function(s){ var p = byId[lu[s.key]]; if (p){ sal += p.salary; pts += proj(p) * slotMult(s); } });
+    return { sal: sal, pts: pts, n: slots().filter(function(s){ return byId[lu[s.key]]; }).length };
+  }
+  function setMsg(t){ $('lineupMsg').textContent = t || ''; }
+  function addToLineup(id){
+    var p = byId[id]; if (!p) return;
+    var lu = curLineup();
+    if (Object.keys(lu).some(function(k){ return lu[k] === id; })){ setMsg(p.name + ' is already in this lineup.'); return; }
+    // Most specific open slot first (PG before G/F before UTIL).
+    var open = slots().filter(function(s){ return !lu[s.key] && eligible(p, s); });
+    open.sort(function(a, b){ return (a.elig ? a.elig.length : 99) - (b.elig ? b.elig.length : 99); });
+    if (!open.length){ setMsg('No open slot for ' + p.name + ' (' + p.position + ').'); return; }
+    lu[open[0].key] = id; setMsg('');
+    refreshLineupUI(); saveState();
+  }
+
+  // Optimizer: score = projection + Top Players tier bonus - bulk exposure penalty (+ noise when
+  // diversifying). Multi-start greedy, then single and paired swaps until nothing improves.
+  function tierBonus(p){ var t = M.topPlayers[p.id]; if (!t) return 0; return t.tier === 1 ? 12 : t.tier === 2 ? 6 : t.tier === 3 ? 3 : 1; }
+  function optimize(opts){
+    var SL = slots(), capV = cap(), locked = opts.locked || {}, score = opts.score;
+    var usedLocked = {}; Object.keys(locked).forEach(function(k){ usedLocked[locked[k]] = 1; });
+    var open = SL.filter(function(s){ return !locked[s.key]; });
+    var lockedSal = 0; Object.keys(locked).forEach(function(k){ var p = byId[locked[k]]; if (p) lockedSal += p.salary; });
+    var pool = opts.pool.filter(function(p){ return !usedLocked[p.id]; });
+    if (!open.length) return { lu: Object.assign({}, locked), obj: 0 };
+    var cand = {};
+    open.forEach(function(s){
+      var el = pool.filter(function(p){ return eligible(p, s); });
+      var byScore = el.slice().sort(function(a, b){ return score(b) - score(a); }).slice(0, 45);
+      var byVal = el.slice().sort(function(a, b){ return score(b) / b.salary - score(a) / a.salary; }).slice(0, 30);
+      var seen = {}, c = [];
+      byScore.concat(byVal).forEach(function(p){ if (!seen[p.id]){ seen[p.id] = 1; c.push(p); } });
+      cand[s.key] = c;
+    });
+    if (open.some(function(s){ return !cand[s.key].length; })) return null;
+    var minSal = Math.min.apply(null, pool.map(function(p){ return p.salary; }));
+    var teamsReq = opts.bothTeams || null;
+    function valid(asg){
+      var sal = lockedSal, ids = {};
+      for (var i = 0; i < open.length; i++){ var p = asg[i]; if (!p || ids[p.id]) return false; ids[p.id] = 1; sal += p.salary; }
+      if (sal > capV) return false;
+      if (teamsReq){
+        var tms = {}; Object.keys(locked).forEach(function(k){ var lp = byId[locked[k]]; if (lp) tms[lp.team] = 1; });
+        asg.forEach(function(p){ tms[p.team] = 1; });
+        if (Object.keys(tms).length < 2) return false;
+      }
+      if (opts.check && !opts.check(asg, open)) return false;
+      return true;
+    }
+    function objective(asg){ var v = 0; for (var i = 0; i < open.length; i++) v += score(asg[i]) * slotMult(open[i]); return v; }
+    var best = null, bestObj = -Infinity;
+    var restarts = opts.restarts || 24;
+    for (var r = 0; r < restarts; r++){
+      // Greedy start: fill the most restrictive slots first, picking among the top few by score.
+      var order = open.map(function(s, i){ return i; }).sort(function(a, b){ return (open[a].elig ? open[a].elig.length : 9) - (open[b].elig ? open[b].elig.length : 9) || slotMult(open[b]) - slotMult(open[a]) || Math.random() - 0.5; });
+      var asg = new Array(open.length), used = {}, sal = lockedSal, ok = true;
+      for (var oi = 0; oi < order.length; oi++){
+        var si = order[oi], remainingSlots = order.length - oi - 1;
+        var opts2 = cand[open[si].key].filter(function(p){ return !used[p.id] && sal + p.salary + remainingSlots * minSal <= capV; });
+        if (!opts2.length){ ok = false; break; }
+        opts2.sort(function(a, b){ return score(b) - score(a); });
+        var pick = opts2[Math.min(opts2.length - 1, Math.floor(Math.random() * Math.min(r === 0 ? 1 : 4, opts2.length)))];
+        asg[si] = pick; used[pick.id] = 1; sal += pick.salary;
+      }
+      if (!ok) continue;
+      // Local search.
+      var cur = objective(asg), improved = true, guard = 0;
+      if (!valid(asg)) cur = -Infinity;
+      while (improved && guard++ < 40){
+        improved = false;
+        for (var i = 0; i < open.length; i++){
+          var keep = asg[i];
+          cand[open[i].key].forEach(function(p){
+            if (p === asg[i]) return;
+            var prev = asg[i]; asg[i] = p;
+            if (valid(asg)){ var o = objective(asg); if (o > cur + 1e-9){ cur = o; keep = p; improved = true; } }
+            asg[i] = prev;
+          });
+          asg[i] = keep;
+        }
+        // Swap two placed players between slots (moves the best one into MVP, etc.).
+        for (var a = 0; a < open.length; a++) for (var b2 = a + 1; b2 < open.length; b2++){
+          if (!eligible(asg[a], open[b2]) || !eligible(asg[b2], open[a])) continue;
+          var t1 = asg[a]; asg[a] = asg[b2]; asg[b2] = t1;
+          var o2 = valid(asg) ? objective(asg) : -Infinity;
+          if (o2 > cur + 1e-9){ cur = o2; improved = true; } else { t1 = asg[a]; asg[a] = asg[b2]; asg[b2] = t1; }
+        }
+        if (improved) continue;
+        // Paired replacements (frees salary in one slot to upgrade another).
+        for (var x = 0; x < open.length && !improved; x++) for (var y = x + 1; y < open.length && !improved; y++){
+          var cx = cand[open[x].key].slice(0, 25), cy = cand[open[y].key].slice(0, 25), px = asg[x], py = asg[y];
+          for (var ix = 0; ix < cx.length; ix++){ for (var iy = 0; iy < cy.length; iy++){
+            asg[x] = cx[ix]; asg[y] = cy[iy];
+            if ((asg[x] !== px || asg[y] !== py) && valid(asg)){ var o3 = objective(asg); if (o3 > cur + 1e-9){ cur = o3; px = asg[x]; py = asg[y]; improved = true; } }
+          } }
+          asg[x] = px; asg[y] = py;
+        }
+      }
+      if (cur > bestObj && valid(asg)){ bestObj = cur; best = asg.slice(); }
+    }
+    if (!best) return null;
+    var lu = Object.assign({}, locked);
+    open.forEach(function(s, i){ lu[s.key] = best[i].id; });
+    return { lu: lu, obj: bestObj };
+  }
+  function basePool(){
+    return M.players.filter(function(p){
+      if (isOut(p) || !p.salary) return false;
+      if (S.restrictTop && !M.topPlayers[p.id]) return false;
+      return proj(p) > 0;
+    });
+  }
+  function sgOpts(){
+    if (S.mode !== 'sg') return {};
+    var mv = $('sgMvpSel').value, g = M.games[0];
+    var check = null;
+    if (mv === 'fav' && g && g.fav !== 'pick'){ var favTeam = g[g.fav]; check = function(asg, open){ var i = open.findIndex(function(s){ return s.key === 'MVP'; }); return i < 0 || asg[i].team === favTeam; }; }
+    if (mv === 'top'){ check = function(asg, open){ var i = open.findIndex(function(s){ return s.key === 'MVP'; }); return i < 0 || !!M.topPlayers[asg[i].id]; }; }
+    return { bothTeams: true, check: check };
+  }
+  function optimizeCurrent(){
+    if (!M.players.length){ setMsg('Upload a player pool first.'); return; }
+    var lu = curLineup(), locked = {};
+    slots().forEach(function(s){ if (byId[lu[s.key]]) locked[s.key] = lu[s.key]; });
+    var o = optimize(Object.assign({ pool: basePool(), locked: locked, score: function(p){ return proj(p) + tierBonus(p); }, restarts: 30 }, sgOpts()));
+    if (!o){ setMsg('Could not fill this lineup under the cap with the current pool' + (S.restrictTop ? ' (Only use Top Players is on)' : '') + '.'); return; }
+    M.lineups[M.activeIdx] = o.lu; setMsg('');
+    refreshLineupUI(); saveState();
+  }
+  function bulkGenerate(n){
+    n = Math.max(1, Math.min(MAX_LINEUPS, Math.round(n) || 1));
+    if (!M.players.length){ setMsg('Upload a player pool first.'); return; }
+    var tmpl = {}, lu0 = curLineup();
+    slots().forEach(function(s){ if (byId[lu0[s.key]]) tmpl[s.key] = lu0[s.key]; });
+    var lockN = Object.keys(tmpl).length;
+    if (!confirm('Build ' + n + ' fresh lineup' + (n > 1 ? 's' : '') + ', replacing your current lineups?' + (lockN ? ' The ' + lockN + ' player(s) in the current lineup stay in every one.' : ''))) return;
+    var maxExp = Math.max(1, Math.floor((parseFloat($('maxExpInput').value) || 100) / 100 * n + 1e-9));
+    var minUnique = Math.max(1, parseInt($('minUniqueInput').value, 10) || 1);
+    var exp = {}, built = [], pool0 = basePool(), stopped = '';
+    var nSlots = slots().length;
+    for (var i = 0; i < n; i++){
+      var got = null;
+      for (var attempt = 0; attempt < 12 && !got; attempt++){
+        var noise = {}, amp = (S.mode === 'sg' ? 2.5 : 1.5) + attempt * 1.5;
+        pool0.forEach(function(p){ noise[p.id] = (Math.random() - 0.5) * 2 * amp * (i === 0 && attempt === 0 ? 0 : 1); });
+        var pool = pool0.filter(function(p){ return (exp[p.id] || 0) < maxExp || Object.keys(tmpl).some(function(k){ return tmpl[k] === p.id; }); });
+        var o = optimize(Object.assign({ pool: pool, locked: tmpl, restarts: 10,
+          score: function(p){ return proj(p) + tierBonus(p) - (exp[p.id] || 0) * 2.5 + noise[p.id]; } }, sgOpts()));
+        if (!o) continue;
+        var ids = Object.values(o.lu);
+        var clash = built.some(function(b){ var bi = Object.values(b), shared = ids.filter(function(x){ return bi.indexOf(x) >= 0; }).length; return nSlots - shared < minUnique; });
+        if (!clash) got = o.lu;
+      }
+      if (!got){ stopped = 'the next one could not be made different enough from the others under your exposure and uniqueness settings'; break; }
+      built.push(got);
+      Object.keys(got).forEach(function(k){ if (!tmpl[k]) exp[got[k]] = (exp[got[k]] || 0) + 1; });
+    }
+    if (built.length){ M.lineups = built; M.activeIdx = 0; }
+    setMsg('Generated ' + built.length + ' of ' + n + ' lineup' + (n > 1 ? 's' : '') + (stopped ? ' - ' + stopped + '.' : '.'));
+    refreshLineupUI(); saveState();
+  }
+
+  function refreshLineupUI(){
+    var SL = slots(), lu = curLineup(), st = luStats(lu), capV = cap();
+    $('salaryUsedVal').textContent = money(st.sal);
+    var left = capV - st.sal; $('salaryLeftVal').textContent = money(left); $('salaryLeftVal').classList.toggle('over', left < 0);
+    $('projTotalVal').textContent = st.pts.toFixed(1);
+    $('luTabs').innerHTML = M.lineups.map(function(l, i){ return '<button data-lu="' + i + '" class="' + (i === M.activeIdx ? 'on' : '') + '">LU ' + (i + 1) + '</button>'; }).join('') +
+      '<button id="luAddBtn" title="Add an empty lineup">+ New</button>';
+    $('slotsGrid').innerHTML = SL.map(function(s){
+      var p = byId[lu[s.key]];
+      return '<div class="slot-card' + (p ? ' filled' : '') + (s.mult > 1 ? ' mvp-slot' : '') + '"><div class="slot-key">' + s.label + (s.mult ? '<span class="slot-mult">' + s.mult + 'x</span>' : '') + '</div>' +
+        (p ? '<div class="slot-name">' + esc(p.name) + '</div><div class="slot-meta">' + esc(p.position) + ' &middot; ' + esc(p.team) + ' &middot; ' + money(p.salary) + ' &middot; ' + (proj(p) * slotMult(s)).toFixed(1) + '</div><button class="slot-remove" data-unslot="' + s.key + '">&times;</button>'
+           : '<div class="slot-empty">Empty</div>') + '</div>';
+    }).join('');
+    $('luGrid').innerHTML = M.lineups.length > 1 ? M.lineups.map(function(l, i){
+      var s2 = luStats(l);
+      return '<div class="lu-card' + (i === M.activeIdx ? ' on' : '') + '" data-lu="' + i + '"><div class="lc-head"><span>LU ' + (i + 1) + '</span><span>' + s2.pts.toFixed(1) + ' pts &middot; ' + money(s2.sal) + '</span></div>' +
+        SL.map(function(s){ var p = byId[l[s.key]]; return '<div class="lc-row"><span class="lc-slot">' + s.label + '</span><span>' + (p ? esc(p.name) : '<span style="color:var(--muted)">-</span>') + '</span><span class="lc-sal">' + (p ? '$' + (p.salary / 1000).toFixed(1) + 'k' : '') + '</span></div>'; }).join('') + '</div>';
+    }).join('') : '';
+    renderExposure(); renderTable(); renderTopPlayers();
+  }
+  function renderExposure(){
+    var filled = M.lineups.filter(function(l){ return Object.keys(l).length; }), cnt = {};
+    filled.forEach(function(l){ Object.values(l).forEach(function(id){ cnt[id] = (cnt[id] || 0) + 1; }); });
+    var ids = Object.keys(cnt).filter(function(id){ return byId[id]; }).sort(function(a, b){ return cnt[b] - cnt[a]; });
+    if (filled.length < 2){ $('expTable').innerHTML = '<tr><td style="color:var(--muted);text-align:left;">Build two or more lineups to see exposure.</td></tr>'; return; }
+    $('expTable').innerHTML = '<tr><th style="text-align:left;">Player</th><th>Pos</th><th>Team</th><th>Salary</th><th>Proj</th><th>Lineups</th><th style="text-align:left;">Exposure</th></tr>' +
+      ids.map(function(id){ var p = byId[id], pc = cnt[id] / filled.length * 100;
+        return '<tr><td class="nm">' + esc(p.name) + (M.topPlayers[id] ? ' <span style="color:var(--gold);">&#9733;</span>' : '') + '</td><td>' + esc(p.position) + '</td><td>' + esc(p.team) + '</td><td class="mono">' + money(p.salary) + '</td><td class="mono">' + proj(p).toFixed(1) + '</td><td class="mono">' + cnt[id] + '</td>' +
+          '<td style="text-align:left;"><span class="exp-bar" style="width:' + Math.round(pc * 1.6) + 'px;"></span> <span class="mono">' + pc.toFixed(0) + '%</span></td></tr>';
+      }).join('');
+  }
+
+  // ═══ Exports ══════════════════════════════════════════════════════
+  function download(name, text){
+    var blob = new Blob([text], { type: 'text/csv' }), url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+  }
+  function q(v){ return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }
+  function exportFd(){
+    var SL = slots(), rows = [SL.map(function(s){ return s.label; }).join(',')], n = 0;
+    M.lineups.forEach(function(l){
+      if (!SL.every(function(s){ return byId[l[s.key]]; })) return;
+      rows.push(SL.map(function(s){ var p = byId[l[s.key]]; return p.id + ':' + p.name; }).join(',')); n++;
+    });
+    if (!n){ setMsg('No complete lineups to export yet.'); return; }
+    download('fanduel_nba_upload_' + new Date().toISOString().slice(0, 10) + '.csv', rows.join('\n'));
+    setMsg('Exported ' + n + ' complete lineup' + (n > 1 ? 's' : '') + '. Check the header row against the template FanDuel gives you for your contest before uploading.');
+  }
+  function exportSummary(){
+    var SL = slots(), rows = [];
+    rows.push('GAMES'); rows.push(['Away', 'Home', 'Total', 'Favorite', 'Spread', 'Away implied', 'Home implied', 'Away tag', 'Home tag'].map(q).join(','));
+    M.games.forEach(function(g){ rows.push([g.away, g.home, g.total, g.fav === 'pick' ? 'pick' : g[g.fav], g.spread, round1(implied(g, 'away') || 0), round1(implied(g, 'home') || 0), TAGS[sideTag(g, 'away')].label, TAGS[sideTag(g, 'home')].label].map(q).join(',')); });
+    rows.push(''); rows.push('PLAYERS'); rows.push(['Player', 'Pos', 'Team', 'Salary', 'FPPG', 'Unabated', 'Prediction', 'Proj', 'Top tier', 'Injury'].map(q).join(','));
+    M.players.forEach(function(p){ var u = M.unabated[normalizeName(p.name)], pr = prediction(p), t = M.topPlayers[p.id];
+      rows.push([p.name, p.position, p.team, p.salary, p.fppg.toFixed(1), u ? u.fp.toFixed(1) : '', pr ? pr.fp.toFixed(1) : '', proj(p).toFixed(1), t ? (t.tier || 'untiered') : '', p.inj].map(q).join(',')); });
+    rows.push(''); rows.push('LINEUPS'); rows.push(['Lineup', 'Salary', 'Proj'].concat(SL.map(function(s){ return s.label; })).map(q).join(','));
+    M.lineups.forEach(function(l, i){ var s = luStats(l); if (!s.n) return; rows.push(['LU ' + (i + 1), s.sal, s.pts.toFixed(1)].concat(SL.map(function(sl){ var p = byId[l[sl.key]]; return p ? p.name : ''; })).map(q).join(',')); });
+    download('nba_slate_iq_' + new Date().toISOString().slice(0, 10) + '.csv', rows.join('\n'));
+  }
+
+  // ═══ Modes ════════════════════════════════════════════════════════
+  function switchMode(mode){
+    if (mode === S.mode) return;
+    S.mode = mode; M = S.modes[mode]; rebuildIndex();
+    $('mainSlateBtn').classList.toggle('active', mode === 'main');
+    $('singleGameBtn').classList.toggle('active', mode === 'sg');
+    $('unabatedGame').style.display = mode === 'sg' ? '' : 'none';
+    $('sgMvpWrap').style.display = mode === 'sg' ? '' : 'none';
+    $('poolStatus').textContent = M.players.length ? M.players.length + ' players loaded' + (M.poolName ? ' (' + M.poolName + ')' : '') + '.' : 'No file loaded yet.';
+    ['propsStatus', 'kalshiStatus', 'polymarketStatus'].forEach(function(id){ $(id).textContent = ''; });
+    statusFromState();
+    if (unabatedEvents){ eventsByDate = populateDates(); }
+    populateFilters(); tagPlayers(); renderGames(); refreshLineupUI(); saveState();
+  }
+  function statusFromState(){
+    var nU = Object.keys(M.unabated || {}).length, nK = Object.keys(M.kalshi || {}).length, nP = Object.keys(M.poly || {}).length;
+    if (nU) $('propsStatus').textContent = nU + ' players (' + ago(M.loadedAt.unabated) + ')';
+    if (nK) $('kalshiStatus').textContent = 'Kalshi: ' + nK + ' players (' + ago(M.loadedAt.kalshi) + ')';
+    if (nP) $('polymarketStatus').textContent = 'Polymarket: ' + nP + ' players (' + ago(M.loadedAt.poly) + ')';
+    syncMeta();
+  }
+
+  // ═══ Wiring ═══════════════════════════════════════════════════════
+  function wire(){
+    $('mainSlateBtn').onclick = function(){ switchMode('main'); };
+    $('singleGameBtn').onclick = function(){ switchMode('sg'); };
+    document.querySelectorAll('[data-toggle-section]').forEach(function(t){ t.onclick = function(){ $(t.getAttribute('data-toggle-section')).classList.toggle('collapsed'); }; });
+    document.querySelectorAll('[data-src-toggle]').forEach(function(b){ b.onclick = function(){ $(b.getAttribute('data-src-toggle')).classList.toggle('open'); }; });
+    $('addGameBtn').onclick = function(){
+      var tot = parseFloat($('gTotal').value), sp = parseFloat($('gSpread').value);
+      var g = addGame($('gAway').value, $('gHome').value, isNaN(tot) ? 0 : tot, $('gFav').value, isNaN(sp) ? 0 : sp);
+      if (g){ ['gAway', 'gHome', 'gTotal', 'gSpread'].forEach(function(id){ $(id).value = ''; }); gamesChanged(); }
+    };
+    $('gamesGrid').onclick = function(e){ var b = e.target.closest('[data-rm-game]'); if (!b) return; M.games = M.games.filter(function(g){ return g.id !== b.getAttribute('data-rm-game'); }); gamesChanged(); };
+    ['thBlowout', 'thHigh', 'thLow', 'thCeiling'].forEach(function(id){ $(id).onchange = gamesChanged; });
+    $('loadUnabatedBtn').onclick = loadUnabated;
+    $('refreshLinesBtn').onclick = refreshLines;
+    $('clearGamesBtn').onclick = function(){ if (confirm('Remove every game from the board?')){ M.games = []; gamesChanged(); } };
+    $('unabatedDate').onchange = applyUnabatedBoard;
+    $('unabatedGame').onchange = function(){ M.sgEvent = this.value; applyUnabatedBoard(); };
+    var dz = $('dropzone');
+    dz.onclick = function(){ $('csvFile').click(); };
+    dz.ondragover = function(e){ e.preventDefault(); dz.classList.add('over'); };
+    dz.ondragleave = function(){ dz.classList.remove('over'); };
+    dz.ondrop = function(e){ e.preventDefault(); dz.classList.remove('over'); var f = e.dataTransfer.files[0]; if (f) readFile(f); };
+    $('csvFile').onchange = function(){ if (this.files[0]) readFile(this.files[0]); this.value = ''; };
+    $('projSourceSel').value = S.projSource;
+    $('projSourceSel').onchange = function(){ S.projSource = this.value; refreshLineupUI(); saveState(); };
+    $('loadPropsBtn').onclick = async function(){ this.disabled = true; try { await fetchUnabatedProps(); } finally { this.disabled = false; } };
+    $('openMapperBtn').onclick = openMapper;
+    $('mapperSaveBtn').onclick = saveMapper;
+    $('mapperCloseBtn').onclick = function(){ $('mapper').classList.remove('open'); };
+    $('loadPredBtn').onclick = async function(){ var b = this; b.disabled = true; try { await Promise.all([fetchKalshi(), fetchPolymarket()]); } catch(e){ console.warn(e); } finally { b.disabled = false; } };
+    ['searchBox'].forEach(function(id){ $(id).oninput = renderTable; });
+    ['posFilter', 'teamFilter', 'gameFilter', 'tagFilter', 'mktOnlyFilter', 'movedFilter', 'showOutFilter'].forEach(function(id){ $(id).onchange = renderTable; });
+    document.querySelectorAll('#poolTable th[data-key]').forEach(function(h){ h.onclick = function(){ var k = h.getAttribute('data-key'); if (S.sort.key === k) S.sort.dir *= -1; else { S.sort.key = k; S.sort.dir = /name|team|opp|position|tag/.test(k) ? 1 : -1; } renderTable(); saveState(); }; });
+    $('poolBody').onclick = function(e){
+      var st = e.target.closest('[data-star]'); if (st){ toggleTop(st.getAttribute('data-star')); return; }
+      var ob = e.target.closest('[data-out]'); if (ob){ var p = byId[ob.getAttribute('data-out')]; var k = outKey(p); if (outPlayers[k]) delete outPlayers[k]; else outPlayers[k] = Date.now() + 2 * 86400000; try { localStorage.setItem(OUT_KEY, JSON.stringify(outPlayers)); } catch(x){} renderTable(); return; }
+      var ad = e.target.closest('[data-add]'); if (ad) addToLineup(ad.getAttribute('data-add'));
+    };
+    $('tpTabs').onclick = function(e){ var b = e.target.closest('[data-tppos]'); if (!b) return; S.tpPos = b.getAttribute('data-tppos'); renderTopPlayers(); };
+    $('tpTable').onclick = function(e){
+      var t = e.target.closest('[data-settier]'); if (t){ var id = t.getAttribute('data-settier'), v = +t.getAttribute('data-tier'); M.topPlayers[id].tier = M.topPlayers[id].tier === v ? 0 : v; renderTopPlayers(); saveState(); return; }
+      var r = e.target.closest('[data-rk]'); if (r){ moveRank(r.getAttribute('data-rk'), +r.getAttribute('data-d')); return; }
+      var a = e.target.closest('[data-add]'); if (a){ addToLineup(a.getAttribute('data-add')); return; }
+      var s = e.target.closest('[data-star]'); if (s) toggleTop(s.getAttribute('data-star'));
+    };
+    $('restrictTopChk').checked = S.restrictTop;
+    $('restrictTopChk').onchange = function(){ S.restrictTop = this.checked; saveState(); };
+    $('capInput').onchange = function(){ refreshLineupUI(); };
+    $('optimizeBtn').onclick = optimizeCurrent;
+    $('bulkGenerateBtn').onclick = function(){ bulkGenerate(parseInt($('bulkCountInput').value, 10)); };
+    $('luDeleteAllBtn').onclick = function(){ if (confirm('Delete every lineup in this mode?')){ M.lineups = [{}]; M.activeIdx = 0; refreshLineupUI(); saveState(); } };
+    $('luTabs').onclick = function(e){
+      if (e.target.id === 'luAddBtn'){ M.lineups.push({}); M.activeIdx = M.lineups.length - 1; refreshLineupUI(); saveState(); return; }
+      var b = e.target.closest('[data-lu]'); if (b){ M.activeIdx = +b.getAttribute('data-lu'); refreshLineupUI(); saveState(); }
+    };
+    $('luGrid').onclick = function(e){ var c = e.target.closest('[data-lu]'); if (c){ M.activeIdx = +c.getAttribute('data-lu'); refreshLineupUI(); saveState(); } };
+    $('slotsGrid').onclick = function(e){ var b = e.target.closest('[data-unslot]'); if (b){ delete curLineup()[b.getAttribute('data-unslot')]; refreshLineupUI(); saveState(); } };
+    $('exportFdBtn').onclick = exportFd;
+    $('exportCsvBtn').onclick = exportSummary;
+  }
+  function readFile(f){ var r = new FileReader(); r.onload = function(){ loadPool(parseCsvText(r.result, f.name), f.name); }; r.readAsText(f); }
+
+  // Exposed for testing and console use.
+  window.NBASlateIQ = { statMeanFromLine: statMeanFromLine, buildProjection: buildProjection, parseCsvText: parseCsvText, loadPool: loadPool,
+    optimize: optimize, bulkGenerate: bulkGenerate, state: function(){ return S; }, mode: function(){ return M; }, proj: proj, slots: slots, byId: function(){ return byId; },
+    computeUnabated: computeUnabated, setRawUnabated: function(r){ rawUnabated = r; }, setBtMap: function(m){ btMap = m; }, ladderMeans: ladderMeans,
+    kalshiName: kalshiName, kalshiLine: kalshiLine, polyStat: polyStat, buildOddsMap: buildOddsMap, refresh: refreshLineupUI, switchMode: switchMode, mapperRows: mapperRows, guessStat: guessStat };
+
+  loadState();
+  renderLegend(); wire();
+  if (S.mode === 'sg'){ var m0 = S.mode; S.mode = 'main'; M = S.modes.main; switchMode(m0); }
+  $('poolStatus').textContent = M.players.length ? M.players.length + ' players loaded' + (M.poolName ? ' (' + M.poolName + ')' : '') + '.' : 'No file loaded yet.';
+  statusFromState(); populateFilters(); tagPlayers(); renderGames(); refreshLineupUI();
+})();
+</script>
+</body>
+</html>
