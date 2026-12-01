@@ -16,7 +16,8 @@ const SUM = id => `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/
 // ESPN codes -> FanDuel codes (FanDuel uses GS, NO, NY, SA, PHO, UTA, WAS).
 const ALIAS = { GSW: 'GS', NOP: 'NO', NYK: 'NY', SAS: 'SA', PHX: 'PHO', UTAH: 'UTA', WSH: 'WAS', BRK: 'BKN' };
 const fd = t => ALIAS[String(t || '').toUpperCase()] || String(t || '').toUpperCase();
-const COLS = ['date', 'opp', 'home', 'start', 'min', 'pts', 'reb', 'ast', 'stl', 'blk', 'to', 'fg3m', 'team', 'gameId'];
+// fga/fta/oreb feed team pace and efficiency; pos (ESPN's G/F/C-style position) feeds points allowed by position.
+const COLS = ['date', 'opp', 'home', 'start', 'min', 'pts', 'reb', 'ast', 'stl', 'blk', 'to', 'fg3m', 'team', 'gameId', 'fga', 'fta', 'oreb', 'pos'];
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function getJson(url){
@@ -38,7 +39,12 @@ function loadExisting(){
   const txt = fs.readFileSync(OUT, 'utf8');
   const m = txt.match(/const NBA_GAMELOGS = (\{[\s\S]*\});\s*$/);
   if (!m) return null;
-  try { return JSON.parse(m[1]); } catch { return null; }
+  try {
+    const d = JSON.parse(m[1]);
+    // A file written before columns were added gets rebuilt from scratch so every row has them.
+    if (!d.meta || !d.meta.cols || d.meta.cols.length !== COLS.length){ console.log('Column layout changed: rebuilding the whole season.'); return null; }
+    return d;
+  } catch { return null; }
 }
 
 // Box score -> rows. Columns are found by label, not position, since ESPN's order can change.
@@ -54,16 +60,19 @@ function parseBox(summary, ev){
     const st = (tp.statistics || [])[0]; if (!st) continue;
     const lab = (st.labels || st.names || []).map(x => String(x).toUpperCase());
     const ix = k => lab.indexOf(k);
-    const I = { min: ix('MIN'), pts: ix('PTS'), reb: ix('REB'), ast: ix('AST'), stl: ix('STL'), blk: ix('BLK'), to: ix('TO'), tp: ix('3PT') };
+    const I = { min: ix('MIN'), pts: ix('PTS'), reb: ix('REB'), ast: ix('AST'), stl: ix('STL'), blk: ix('BLK'), to: ix('TO'), tp: ix('3PT'), fg: ix('FG'), ft: ix('FT'), oreb: ix('OREB') };
     if (I.min < 0 || I.pts < 0) throw new Error(`Unexpected box score labels: ${lab.join(',')}`);
     for (const a of st.athletes || []){
       if (a.didNotPlay || !a.stats || !a.stats.length) continue;
       const num = i => { if (i < 0) return 0; const v = parseFloat(String(a.stats[i]).split('-')[0]); return isNaN(v) ? 0 : v; };
+      const att = i => { if (i < 0) return 0; const v = parseFloat(String(a.stats[i]).split('-')[1]); return isNaN(v) ? 0 : v; };   // "made-attempted"
+      const pos = (a.athlete.position && a.athlete.position.abbreviation) || '';
       const min = num(I.min); if (!min) continue;
       out.push({
         name: a.athlete.displayName, espnId: a.athlete.id,
         row: [date, fd(oppC.team.abbreviation), me && me.homeAway === 'home' ? 1 : 0, a.starter ? 1 : 0, min,
-              num(I.pts), num(I.reb), num(I.ast), num(I.stl), num(I.blk), num(I.to), num(I.tp), fd(abbr), String(ev.id)]
+              num(I.pts), num(I.reb), num(I.ast), num(I.stl), num(I.blk), num(I.to), num(I.tp), fd(abbr), String(ev.id),
+              att(I.fg), att(I.ft), num(I.oreb), pos]
       });
     }
   }
