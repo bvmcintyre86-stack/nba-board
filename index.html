@@ -1334,10 +1334,9 @@
     var line = favSel + ' -<input type="number" step="0.5" min="0" class="line-edit" data-gid="' + esc(g.id) + '" data-field="spread" value="' + (g.spread || 0) + '"' + (g.fav === 'pick' ? ' disabled' : '') + ' style="width:48px;">' +
       ' O/U <input type="number" step="0.5" min="150" class="line-edit wide" data-gid="' + esc(g.id) + '" data-field="total" value="' + (g.total || '') + '" placeholder="total">';
     var tA = TAGS[sideTag(g, 'away')], tH = TAGS[sideTag(g, 'home')];
-    var pace = gamePace(g), outs = outsFor(g.away).concat(outsFor(g.home));
+    var pace = gamePace(g);
     var info = [];
     if (pace) info.push('<span title="Projected pace: average of both teams\' possessions per 48 over their last 10 games">Pace <b style="color:var(--chalk);">' + pace.toFixed(1) + '</b>' + (paceRank ? ' <span style="opacity:.7;">(#' + paceRank.i + ' of ' + paceRank.n + ')</span>' : '') + '</span>');
-    if (outs.length) info.push('<span title="Out players who\'ve been playing: their minutes are moved to teammates in the Model column" style="color:var(--brick);">Out: ' + outs.map(function(p){ return esc(shortName(p.name)); }).join(', ') + '</span>');
     return '<div class="face face-front">' +
       '<button class="flip-btn" title="Matchup view">&#8644;</button>' +
       '<button class="remove" data-rm-game="' + esc(g.id) + '" title="Remove game">&times;</button>' +
@@ -1350,12 +1349,27 @@
       (info.length ? '<div class="mono" style="font-size:11px;color:var(--muted);margin-top:7px;line-height:1.5;">' + info.join('<br>') + '</div>' : '') +
       '</div>';
   }
+  function newsHtml(g){
+    // Who's out and who gains; top projected plays.
+    function side(team){
+      var outs = outsFor(team), mates = M.players.filter(function(p){ return p.team === team && !isOut(p); });
+      var gains = mates.map(function(p){ return { p: p, m: modelProjection(p) }; }).filter(function(x){ return x.m && x.m.boost; })
+        .sort(function(a, b){ return b.m.boost.gain - a.m.boost.gain; }).slice(0, 3);
+      var top = mates.filter(function(p){ return p.salary; }).sort(function(a, b){ return proj(b) - proj(a); }).slice(0, 3);
+      var h = '';
+      if (outs.length) h += '<span style="color:var(--brick);white-space:normal;">Out: ' + outs.map(function(p){ return esc(shortName(p.name)); }).join(', ') + '</span>';
+      if (gains.length) h += gains.map(function(x){ return '<span><b>' + esc(shortName(x.p.name)) + '</b> <span class="dim" style="display:inline;color:var(--green);">+' + x.m.boost.gain.toFixed(1) + '</span></span>'; }).join('');
+      if (h) h = '<div class="v" style="margin-bottom:4px;">' + h + '</div>';
+      return h + '<div class="v">' + (top.length ? top.map(function(p){ return '<span data-gl="' + esc(p.id) + '"><b>' + esc(shortName(p.name)) + '</b> <span class="dim" style="display:inline">' + proj(p).toFixed(1) + ' &middot; $' + (p.salary / 1000).toFixed(1) + 'k</span></span>'; }).join('') : '<span class="dim">Load the player pool</span>') + '</div>';
+    }
+    return '<div class="mu-bd"><div class="mu-bd-h">News &amp; top projections</div><div class="mu-bd-grid" style="grid-template-columns:1fr 1fr;">' +
+      '<div>' + side(g.away) + '</div><div>' + side(g.home) + '</div></div></div>';
+  }
   function cardBack(g){
     var head = '<div class="mu-head"><span>' + esc(g.away) + ' @ ' + esc(g.home) + '</span><span class="hint">click to flip back</span></div>';
     var ts = teamStats();
-    if (!ts) return '<div class="mu-wrap">' + head + '<div class="mu-empty">Matchup data comes from the game logs (gamelogs_nba_2026.js), which aren\'t loaded.</div></div>';
-    var A = ts.T[g.away], H = ts.T[g.home], N = ts.nTeams;
-    if (!A || !H) return '<div class="mu-wrap">' + head + '<div class="mu-empty">No game logs yet for ' + esc(!A ? g.away : g.home) + '.</div></div>';
+    var A = ts && ts.T[g.away], H = ts && ts.T[g.home], N = ts ? ts.nTeams : 0;
+    if (!A || !H) return '<div class="mu-wrap">' + head + '<div class="mu-empty">' + (ts ? 'No game logs yet for ' + esc(!A ? g.away : g.home) + '.' : 'Team matchup data comes from the game logs (gamelogs_nba_2026.js), which aren\'t loaded.') + '</div>' + newsHtml(g) + '</div>';
     function rk(o, k){ var r = o.rk && o.rk[k]; return r ? ' <span class="dim" style="display:inline">#' + r + '</span>' : ''; }
     var rows = [];
     function row(label, a, h, tip){ rows.push('<span class="l"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + label + '</span><div class="v">' + a + '</div><div class="v">' + h + '</div>'); }
@@ -1385,20 +1399,7 @@
     } else {
       grid = '<div class="mu-empty" style="padding:6px 0;">Position matchups and pace appear after the game-log file is rebuilt with the new columns (the next Action run does it automatically).</div>';
     }
-    // Who's out and who gains; top projected plays.
-    function side(team){
-      var outs = outsFor(team), mates = M.players.filter(function(p){ return p.team === team && !isOut(p); });
-      var gains = mates.map(function(p){ return { p: p, m: modelProjection(p) }; }).filter(function(x){ return x.m && x.m.boost; })
-        .sort(function(a, b){ return b.m.boost.gain - a.m.boost.gain; }).slice(0, 3);
-      var top = mates.filter(function(p){ return p.salary; }).sort(function(a, b){ return proj(b) - proj(a); }).slice(0, 3);
-      var h = '';
-      if (outs.length) h += '<span style="color:var(--brick);white-space:normal;">Out: ' + outs.map(function(p){ return esc(shortName(p.name)); }).join(', ') + '</span>';
-      if (gains.length) h += gains.map(function(x){ return '<span><b>' + esc(shortName(x.p.name)) + '</b> <span class="dim" style="display:inline;color:var(--green);">+' + x.m.boost.gain.toFixed(1) + '</span></span>'; }).join('');
-      if (h) h = '<div class="v" style="margin-bottom:4px;">' + h + '</div>';
-      return h + '<div class="v">' + (top.length ? top.map(function(p){ return '<span data-gl="' + esc(p.id) + '"><b>' + esc(shortName(p.name)) + '</b> <span class="dim" style="display:inline">' + proj(p).toFixed(1) + ' &middot; $' + (p.salary / 1000).toFixed(1) + 'k</span></span>'; }).join('') : '<span class="dim">Load the player pool</span>') + '</div>';
-    }
-    var people = '<div class="mu-bd"><div class="mu-bd-h">News &amp; top projections</div><div class="mu-bd-grid" style="grid-template-columns:1fr 1fr;">' +
-      '<div>' + side(g.away) + '</div><div>' + side(g.home) + '</div></div></div>';
+    var people = newsHtml(g);
     return '<div class="mu-wrap">' + head + grid + bd + people +
       '<div class="mu-legend">From ESPN box scores through ' + esc((GL.meta.through || '').slice(5).replace('-', '/')) + '. Hover a name for his game log.</div></div>';
   }
