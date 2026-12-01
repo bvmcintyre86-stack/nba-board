@@ -3,6 +3,7 @@ name: Update NBA game logs
 on:
   schedule:
     - cron: '17 10 * * *'   # every day at 10:17 UTC (5:17 AM ET), after the last West Coast games are final
+    - cron: '43 13 * * *'   # backup at 13:43 UTC (8:43 AM ET) in case GitHub skips the first one; a second run changes nothing
   workflow_dispatch:         # lets you run it any time from the Actions tab
 
 permissions:
