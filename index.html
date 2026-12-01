@@ -532,6 +532,15 @@
   .opt-row .field input{width:70px;}
   .slot-card .slot-mult{font-size:10px;color:var(--muted);margin-left:4px;}
   .nba-note{font-size:12px;color:var(--muted);margin:6px 0 0;}
+  #auditModal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-start;justify-content:center;z-index:200;padding:40px 16px;overflow-y:auto;}
+  #auditModal .aud-box{background:var(--panel);border:1px solid var(--line);border-radius:12px;max-width:980px;width:100%;padding:16px 20px;position:relative;font-size:12.5px;}
+  #auditModal .aud-x{position:absolute;top:10px;right:12px;background:none;border:none;color:var(--muted);font-size:20px;cursor:pointer;}
+  .aud-h{font-size:15px;margin-bottom:8px;} .aud-h span{color:var(--muted);font-size:12px;margin-left:6px;}
+  .aud-src{font-family:'Oswald',sans-serif;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--gold);margin:12px 0 4px;}
+  .aud-t td,.aud-t th{padding:4px 8px;font-size:12px;vertical-align:top;}
+  .aud-none,.aud-note{color:var(--muted);font-size:12px;margin:4px 0;}
+  .aud-list{margin:6px 0 10px 18px;line-height:1.6;} .aud-list li.bad{color:var(--brick);} .aud-list li.warn{color:var(--amber);} .aud-list li.good{color:var(--green);} .aud-list li.info{color:var(--chalk);}
+  .aud-list a{color:var(--teal);}
   /* Game cards: every card the same height; every flipped card the same (taller) height. */
   #gamesGrid .game-card{border-top:3px solid var(--gtag, var(--line));}
   #gamesGrid .game-card .flip-inner{height:192px;transition:transform .5s ease, height .25s ease;}
@@ -618,6 +627,7 @@
       <div class="src-row-pair">
         <div class="src-row-half">
           <button id="loadPropsBtn">Load Unabated props</button>
+          <button id="propCheckBtn" title="Checks the loaded props for a wrong prop-type mapping, reversed over/under sides, stale book lines, and players whose sources disagree. Click any Mkt or Pred number for that player's lines.">Check props</button>
           <button id="openMapperBtn" title="Assign each Unabated NBA prop type to a stat. Unabated numbers its prop types without saying which is which, so this is a one-time setup.">Map prop types</button>
           <span id="propsStatus" class="src-status"></span>
           <span class="src-hint" id="glStatus"></span>
@@ -745,6 +755,7 @@
   </section>
 </div>
 
+<div id="auditModal"><div class="aud-box"><button class="aud-x" id="auditClose" title="Close">&times;</button><div id="auditBody"></div></div></div>
 <script src="gamelogs_nba_2026.js" onerror="void 0"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
 <script>
@@ -1734,17 +1745,18 @@
   // Fair (de-vigged) expected value of one stat across books. Each book's Over is de-vigged
   // against its Under on the same line, turned into an expected stat, then the median is taken.
   function consensusMean(stat, overMsl, underMsl){
-    var means = [], books = [];
+    var means = [], books = [], quotes = [];
     SPORTSBOOKS.forEach(function(src){
       var o = overMsl && overMsl[src]; if (!o || o.statusId === 3 || o.price == null || o.points == null) return;
       var pO = americanToProb(o.price); if (pO == null) return;
       var un = underMsl && underMsl[src], pU = (un && un.points === o.points && un.price != null) ? americanToProb(un.price) : null;
       var fair = pU != null ? pO / (pO + pU) : Math.min(0.97, pO / 1.045);
       var mu = statMeanFromLine(stat, o.points, fair);
-      if (mu != null){ means.push(mu); books.push(BOOK_NAMES[src] + ' ' + o.points); }
+      if (mu != null){ means.push(mu); books.push(BOOK_NAMES[src] + ' ' + o.points);
+        quotes.push({ book: BOOK_NAMES[src] || ('src ' + src), line: o.points, over: o.price, under: pU != null ? un.price : null, fair: fair, mean: mu }); }
     });
     if (!means.length) return null;
-    return { mean: median(means), books: books };
+    return { mean: median(means), books: books, quotes: quotes };
   }
   function computeUnabated(isNewPull){
     if (!rawUnabated) return;
@@ -1782,10 +1794,10 @@
       var person = rawUnabated.people[pid]; if (!person) return;
       var nm = normalizeName(person.firstName + ' ' + person.lastName);
       if (M.players.length && !pool[nm]){ var rp = resolveU(person.firstName + ' ' + person.lastName); if (!rp) return; nm = normalizeName(rp.name); }
-      var means = {}, books = [];
+      var means = {}, books = [], det = {};
       Object.keys(over[pid]).forEach(function(stat){
         var c = consensusMean(stat, over[pid][stat], under[pid] && under[pid][stat]);
-        if (c){ means[stat] = c.mean; if (stat === 'pts') books = c.books; }
+        if (c){ means[stat] = c.mean; if (stat === 'pts') books = c.books; det[stat] = { bt: chosenBt[stat], quotes: c.quotes, mean: c.mean }; }
       });
       // Alt-line fallback for a stat with no standard line: the alt priced closest to 50/50.
       Object.keys((alts[pid] || {})).forEach(function(stat){
@@ -1800,12 +1812,12 @@
             if (Math.abs(fair - 0.5) < bd){ bd = Math.abs(fair - 0.5); best = { pts: pts, p: fair }; }
           });
         }); });
-        if (best && bd < 0.25) means[stat] = statMeanFromLine(stat, best.pts, best.p);
+        if (best && bd < 0.25){ means[stat] = statMeanFromLine(stat, best.pts, best.p); det[stat] = { bt: chosenBt[stat], alt: true, quotes: [{ book: 'alt line', line: best.pts, over: null, under: null, fair: best.p, mean: means[stat] }], mean: means[stat] }; }
       });
       var pl = pool[nm];
       var pj = buildProjection(means, pl ? pl.position : '', logRatios(pl));
       if (!pj){ if (Object.keys(means).length) partial++; return; }
-      pj.books = books.join(', ');
+      pj.books = books.join(', '); pj.detail = det; pj.name = pl ? pl.name : (person.firstName + ' ' + person.lastName);
       out[nm] = pj; kept++;
     });
     if (isNewPull){
@@ -1876,10 +1888,11 @@
     Object.keys(cands).forEach(function(n){
       var c = cands[n], p = M.players.length ? resolve(c.raw) : null;
       if (M.players.length && !p){ unmatched.push(c.raw); return; }
-      var means = ladderMeans(c.st, p);
+      var ldet = {}, means = ladderMeans(c.st, p, ldet);
       if (!Object.keys(means).length){ noUsable.push(c.raw); return; }
       var pj = buildProjection(means, p ? p.position : '', logRatios(p), fallbackMeans(p));
       if (!pj){ noUsable.push(c.raw + ' (only ' + Object.keys(means).join('/') + ' posted; needs Unabated props or game logs to fill the rest)'); return; }
+      pj.detail = ldet;
       if (pj.filled.some(function(f){ return / from (Unabated|Model)$/.test(f); })) partial.push(c.raw + ' [' + Object.keys(means).join('/') + ']');
       out[p ? normalizeName(p.name) : n] = pj;
     });
@@ -1943,7 +1956,7 @@
   var MON = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
   // Pick, per player and stat, the rung priced closest to 50% from his own team's next game,
   // ignoring dead quotes. Returns {stat: mean}.
-  function ladderMeans(cands, player){
+  function ladderMeans(cands, player, det){
     var out = {};
     var now = new Date(), today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
     var codes = player ? teamCodes(player.team) : null;
@@ -1957,7 +1970,8 @@
       list = list.filter(function(c){ return c.prob >= 0.1 && c.prob <= 0.9; });
       var best = null, bd = 1;
       list.forEach(function(c){ var d = Math.abs(c.prob - 0.5); if (d < bd){ bd = d; best = c; } });
-      if (best) out[stat] = statMeanFromLine(stat, best.L, best.prob);
+      if (best){ out[stat] = statMeanFromLine(stat, best.L, best.prob);
+        if (det) det[stat] = { chosen: best, mean: out[stat], rungs: list.slice().sort(function(a, b){ return a.L - b.L; }) }; }
     });
     return out;
   }
@@ -2075,6 +2089,92 @@
     renderTable(); renderTopPlayers(); refreshLineupUI(); saveState();
   }
 
+  // ═══ Prop audit ═══════════════════════════════════════════════════
+  // Per player: every line the board used, so any number can be checked against the book or
+  // exchange by hand. Plus a slate-wide check that looks for mapping, side and stale-line problems.
+  function fmtOdds(v){ return v == null ? '-' : (v > 0 ? '+' + v : String(v)); }
+  function auditHtml(p){
+    var n = normalizeName(p.name), u = M.unabated[n], k = M.kalshi[n], q = M.poly[n];
+    var h = '<div class="aud-h"><b>' + esc(p.name) + '</b> <span>' + esc(p.position) + ' &middot; ' + esc(p.team) + ' vs ' + esc(p.opp) + '</span></div>';
+    function statRow(stat, mean){ return '<td style="text-align:left;">' + esc(STAT_KEYS[stat] || stat) + '</td><td class="mono"><b>' + (mean == null ? '-' : mean.toFixed(2)) + '</b></td>'; }
+    // Unabated
+    h += '<div class="aud-src">Unabated (sportsbooks) ' + (u ? '&rarr; <b>' + u.fp.toFixed(1) + '</b> FD pts' : '') + '</div>';
+    if (!u || !u.detail) h += '<div class="aud-none">' + (u ? 'Reload Unabated props to see the lines behind this number.' : 'No Unabated number for this player.') + '</div>';
+    else {
+      h += '<table class="aud-t"><tr><th style="text-align:left;">Stat</th><th>Expected</th><th>Type id</th><th style="text-align:left;">Book: line, over / under, no-vig over %</th></tr>';
+      Object.keys(u.detail).forEach(function(st){ var d = u.detail[st];
+        h += '<tr>' + statRow(st, d.mean) + '<td class="mono">' + esc(d.bt) + (d.alt ? ' alt' : '') + '</td><td style="text-align:left;" class="mono">' +
+          d.quotes.map(function(x){ return esc(x.book) + ' ' + x.line + ' (' + fmtOdds(x.over) + ' / ' + fmtOdds(x.under) + ', ' + Math.round(x.fair * 100) + '%)'; }).join('<br>') + '</td></tr>'; });
+      h += '</table>';
+      if (u.filled.length || u.est.length) h += '<div class="aud-note">' + (u.filled.length ? 'Filled: ' + esc(u.filled.join(', ')) + '. ' : '') + (u.est.length ? 'Estimated: ' + esc(u.est.join(', ')) + ' (' + esc(u.estFrom) + ').' : '') + '</div>';
+    }
+    function ladder(name, x){
+      h += '<div class="aud-src">' + name + ' ' + (x ? '&rarr; <b>' + x.fp.toFixed(1) + '</b> FD pts' : '') + '</div>';
+      if (!x || !x.detail){ h += '<div class="aud-none">' + (x ? 'Reload Prediction props to see the prices behind this number.' : 'No ' + name + ' number for this player.') + '</div>'; return; }
+      h += '<table class="aud-t"><tr><th style="text-align:left;">Stat</th><th>Expected</th><th style="text-align:left;">Rung used (YES = over the line)</th><th style="text-align:left;">All live rungs</th></tr>';
+      Object.keys(x.detail).forEach(function(st){ var d = x.detail[st], c = d.chosen;
+        h += '<tr>' + statRow(st, d.mean) + '<td style="text-align:left;" class="mono">over ' + c.L + ' @ ' + Math.round(c.prob * 100) + '%' + (c.q ? ' (wide/last trade)' : '') + '</td><td style="text-align:left;" class="mono">' +
+          d.rungs.map(function(r){ return (r === c ? '<b>' : '') + r.L + ':' + Math.round(r.prob * 100) + '%' + (r === c ? '</b>' : ''); }).join(' &middot; ') + '</td></tr>'; });
+      h += '</table>';
+      if (x.filled.length) h += '<div class="aud-note">Filled: ' + esc(x.filled.join(', ')) + '.</div>';
+    }
+    ladder('Kalshi', k); ladder('Polymarket', q);
+    h += '<div class="aud-note" style="margin-top:10px;">How to check: the line and over/under prices should match the book\'s app for this player. "No-vig over %" removes the book\'s margin; "Expected" is the stat average those prices imply. On Kalshi/Polymarket, YES on "25+" is the same as over 24.5.</div>';
+    return h;
+  }
+  function openAudit(id){ var p = byId[id]; if (!p) return; $('auditBody').innerHTML = auditHtml(p); $('auditModal').style.display = 'flex'; }
+
+  // Slate-wide checks.
+  var MAP_RANGE = { pts: [6, 22], reb: [2.5, 9], ast: [1.5, 7], pra: [12, 38], pr: [9, 30], pa: [8, 28], ra: [4, 14], stl: [0.5, 2], blk: [0.4, 2.2], to: [0.8, 3.5], fg3m: [0.5, 3.5], stocks: [0.8, 3.5] };
+  function runPropCheck(){
+    var out = [], ok = [];
+    function flag(level, msg){ out.push('<li class="' + level + '">' + msg + '</li>'); }
+    var U = M.unabated, nU = Object.keys(U).length;
+    if (!nU) flag('warn', 'Load Unabated props first; most checks compare against them.');
+    // 1. Mapping: each stat's typical line should sit in a normal range, and points < PRA for each player.
+    var lines = {};
+    Object.keys(U).forEach(function(n){ var d = U[n].detail || {}; Object.keys(d).forEach(function(st){ if (d[st].quotes[0]) (lines[st] = lines[st] || []).push(d[st].quotes[0].line); }); });
+    Object.keys(lines).forEach(function(st){
+      var m = median(lines[st]), r = MAP_RANGE[st];
+      if (r && (m < r[0] || m > r[1])) flag('bad', 'Mapping: the type mapped to <b>' + STAT_KEYS[st] + '</b> has a typical line of ' + m + ', outside the normal ' + r[0] + '-' + r[1] + '. Re-check it in Map prop types.');
+      else ok.push(STAT_KEYS[st] + ' lines look right (typical ' + m + ')');
+    });
+    var bad = 0, tot = 0;
+    Object.keys(U).forEach(function(n){ var d = U[n].detail || {}; if (d.pts && d.pra){ tot++; if (d.pts.mean >= d.pra.mean) bad++; } });
+    if (tot && bad / tot > 0.05) flag('bad', 'Mapping: for ' + bad + ' of ' + tot + ' players the Points number is at or above PRA. Points and PRA are probably swapped in Map prop types.');
+    else if (tot) ok.push('Points sit below PRA for every player (' + tot + ' checked)');
+    // 2. Over/under side: Unabated's no-vig over % should agree in direction with Kalshi at the same line.
+    var agree = 0, cmp = 0;
+    Object.keys(U).forEach(function(n){ var ud = U[n].detail || {}, kd = (M.kalshi[n] || {}).detail || {};
+      Object.keys(ud).forEach(function(st){ if (!kd[st]) return;
+        ud[st].quotes.forEach(function(qt){ var r = kd[st].rungs.find(function(x){ return Math.abs(x.L - qt.line) < 0.01; });
+          if (!r || Math.abs(qt.fair - 0.5) < 0.04 || Math.abs(r.prob - 0.5) < 0.04) return;
+          cmp++; if ((qt.fair > 0.5) === (r.prob > 0.5)) agree++; }); }); });
+    if (cmp >= 8){
+      if (agree / cmp < 0.5) flag('bad', 'Over/under: at the same line, Unabated and Kalshi lean opposite ways ' + (cmp - agree) + ' of ' + cmp + ' times. Unabated\'s sides are probably reversed: tick "swap sides" in Map prop types.');
+      else if (agree / cmp < 0.8) flag('warn', 'Over/under: Unabated and Kalshi agree on direction only ' + Math.round(agree / cmp * 100) + '% of the time at matching lines (' + cmp + ' compared). Spot-check a few players.');
+      else ok.push('Over/under sides agree with Kalshi ' + Math.round(agree / cmp * 100) + '% of the time at matching lines (' + cmp + ' compared)');
+    } else flag('info', 'Over/under: not enough matching Unabated/Kalshi lines yet to check sides (' + cmp + '). Load Prediction props closer to tip.');
+    // 3. Stale books: one book's line far from the rest.
+    var stale = [];
+    Object.keys(U).forEach(function(n){ var d = U[n].detail || {};
+      ['pts', 'reb', 'ast', 'pra'].forEach(function(st){ if (!d[st] || d[st].quotes.length < 3) return;
+        var med = median(d[st].quotes.map(function(x){ return x.line; })), gap = st === 'pts' || st === 'pra' ? 2.5 : 1.5;
+        d[st].quotes.forEach(function(x){ if (Math.abs(x.line - med) >= gap) stale.push(esc(U[n].name || n) + ' ' + STAT_KEYS[st] + ': ' + esc(x.book) + ' ' + x.line + ' vs ' + med); }); }); });
+    if (stale.length) flag('warn', 'Possibly stale book lines (median is used, so one outlier has little effect): ' + stale.slice(0, 12).join('; ') + (stale.length > 12 ? ' and ' + (stale.length - 12) + ' more' : ''));
+    else if (nU) ok.push('No book is far off the others on any line');
+    // 4. Players where the sources disagree a lot (news, role change, or a bad line).
+    var dis = [];
+    M.players.forEach(function(p){ var n = normalizeName(p.name), u = U[n], pr = prediction(p), md = modelProjection(p);
+      if (u && pr && Math.abs(u.fp - pr.fp) / Math.max(10, u.fp) > 0.15) dis.push('<a href="#" data-audit="' + esc(p.id) + '">' + esc(p.name) + '</a> Unabated ' + u.fp.toFixed(1) + ' vs Pred ' + pr.fp.toFixed(1));
+      else if (u && md && !isOut(p) && Math.abs(u.fp - md.fp) / Math.max(10, u.fp) > 0.3) dis.push('<a href="#" data-audit="' + esc(p.id) + '">' + esc(p.name) + '</a> Unabated ' + u.fp.toFixed(1) + ' vs Model ' + md.fp.toFixed(1)); });
+    if (dis.length) flag('info', 'Sources disagree (worth a look: often news or a role change): ' + dis.slice(0, 15).join('; ') + (dis.length > 15 ? ' and ' + (dis.length - 15) + ' more' : ''));
+    $('auditBody').innerHTML = '<div class="aud-h"><b>Prop check</b> <span>' + nU + ' Unabated players, ' + Object.keys(M.kalshi).length + ' Kalshi, ' + Object.keys(M.poly).length + ' Polymarket</span></div>' +
+      '<ul class="aud-list">' + (out.length ? out.join('') : '<li class="good">No problems found.</li>') + ok.map(function(x){ return '<li class="good">' + x + '</li>'; }).join('') + '</ul>' +
+      '<div class="aud-note">Click a player name to see every line behind his numbers. You can also click any Mkt or Pred number in the pool.</div>';
+    $('auditModal').style.display = 'flex';
+  }
+
   // ═══ Player pool table ════════════════════════════════════════════
   function populateFilters(){
     var teams = {}, games = {};
@@ -2138,8 +2238,8 @@
         '<td class="pl-name" data-add="' + esc(p.id) + '" data-gl="' + esc(p.id) + '">' + esc(p.name) + injB + '</td>' +
         '<td>' + esc(p.position) + '</td><td>' + esc(p.team) + '</td><td>' + esc(p.opp) + '</td>' +
         '<td class="mono">' + money(p.salary) + '</td><td class="mono">' + p.fppg.toFixed(1) + '</td>' +
-        '<td class="mono" style="color:' + (u ? 'var(--teal)' : 'var(--muted)') + ';cursor:help;white-space:nowrap;" title="' + esc(projTooltip(u, 'Unabated')) + '">' + (u ? u.fp.toFixed(1) + (u.approx ? '*' : '') : '&mdash;') + mvHtml + '</td>' +
-        '<td class="mono" style="color:' + (pr ? 'var(--gold)' : 'var(--muted)') + ';cursor:help;" title="' + esc(predTip) + '">' + (pr ? pr.fp.toFixed(1) : '&mdash;') + '</td>' +
+        '<td class="mono" data-audit="' + esc(p.id) + '" style="color:' + (u ? 'var(--teal)' : 'var(--muted)') + ';cursor:pointer;white-space:nowrap;" title="Click for every line behind this number.\n\n' + esc(projTooltip(u, 'Unabated')) + '">' + (u ? u.fp.toFixed(1) + (u.approx ? '*' : '') : '&mdash;') + mvHtml + '</td>' +
+        '<td class="mono" data-audit="' + esc(p.id) + '" style="color:' + (pr ? 'var(--gold)' : 'var(--muted)') + ';cursor:pointer;" title="Click for every price behind this number.\n\n' + esc(predTip) + '">' + (pr ? pr.fp.toFixed(1) : '&mdash;') + '</td>' +
         (function(){ var md = modelProjection(p); return '<td class="mono" style="color:' + (md ? 'var(--violet)' : 'var(--muted)') + ';cursor:help;" title="' + esc(modelTooltip(md, p)) + '">' + (md ? md.fp.toFixed(1) + (md.boost ? '<span class="mv-up" title="Up ' + md.boost.gain.toFixed(1) + ' with teammates out (hover the number for details)">&#9650;' + md.boost.gain.toFixed(1) + '</span>' : '') : '&mdash;') + '</td>'; })() +
         '<td class="mono" style="font-weight:600;" title="' + esc(projSourceUsed(p)) + '">' + pj.toFixed(1) + '</td>' +
         '<td class="mono">' + val.toFixed(2) + '</td>' +
@@ -2521,6 +2621,13 @@
     $('projSourceSel').onchange = function(){ S.projSource = this.value; refreshLineupUI(); saveState(); };
     $('loadPropsBtn').onclick = async function(){ this.disabled = true; try { await fetchUnabatedProps(); } finally { this.disabled = false; } };
     $('openMapperBtn').onclick = openMapper;
+    $('propCheckBtn').onclick = runPropCheck;
+    $('auditClose').onclick = function(){ $('auditModal').style.display = 'none'; };
+    $('auditModal').onclick = function(e){
+      if (e.target.id === 'auditModal'){ $('auditModal').style.display = 'none'; return; }
+      var a = e.target.closest('[data-audit]'); if (a){ e.preventDefault(); openAudit(a.getAttribute('data-audit')); }
+    };
+    document.addEventListener('keydown', function(e){ if (e.key === 'Escape') $('auditModal').style.display = 'none'; });
     $('mapperSaveBtn').onclick = saveMapper;
     $('mapperCloseBtn').onclick = function(){ $('mapper').classList.remove('open'); };
     $('loadPredBtn').onclick = async function(){ var b = this; b.disabled = true; try { await Promise.all([fetchKalshi(), fetchPolymarket()]); } catch(e){ console.warn(e); } finally { b.disabled = false; } };
@@ -2529,6 +2636,7 @@
     document.querySelectorAll('#poolTable th[data-key]').forEach(function(h){ h.onclick = function(){ var k = h.getAttribute('data-key'); if (S.sort.key === k) S.sort.dir *= -1; else { S.sort.key = k; S.sort.dir = /name|team|opp|position|tag/.test(k) ? 1 : -1; } renderTable(); saveState(); }; });
     $('poolBody').onclick = function(e){
       var st = e.target.closest('[data-star]'); if (st){ toggleTop(st.getAttribute('data-star')); return; }
+      var au = e.target.closest('[data-audit]'); if (au){ openAudit(au.getAttribute('data-audit')); return; }
       var ob = e.target.closest('[data-out]'); if (ob){ var p = byId[ob.getAttribute('data-out')]; var k = outKey(p); if (outPlayers[k]) delete outPlayers[k]; else outPlayers[k] = Date.now() + 2 * 86400000; try { localStorage.setItem(OUT_KEY, JSON.stringify(outPlayers)); } catch(x){} refreshLineupUI(); return; }
       var ad = e.target.closest('[data-add]'); if (ad) addToLineup(ad.getAttribute('data-add'));
     };
@@ -2560,7 +2668,7 @@
   window.NBASlateIQ = { statMeanFromLine: statMeanFromLine, buildProjection: buildProjection, parseCsvText: parseCsvText, loadPool: loadPool,
     optimize: optimize, bulkGenerate: bulkGenerate, state: function(){ return S; }, mode: function(){ return M; }, proj: proj, slots: slots, byId: function(){ return byId; },
     computeUnabated: computeUnabated, setRawUnabated: function(r){ rawUnabated = r; }, setBtMap: function(m){ btMap = m; }, ladderMeans: ladderMeans,
-    kalshiName: kalshiName, logRatios: logRatios, glStatus: glStatus, glHtml: glHtml, teamStats: teamStats, modelProjection: modelProjection, modelBase: modelBase, teamAdjust: teamAdjust, vacatedMinutes: vacatedMinutes, kalshiLine: kalshiLine, polyStat: polyStat, buildOddsMap: buildOddsMap, refresh: refreshLineupUI, switchMode: switchMode, mapperRows: mapperRows, guessStat: guessStat };
+    kalshiName: kalshiName, logRatios: logRatios, glStatus: glStatus, glHtml: glHtml, runPropCheck: runPropCheck, openAudit: openAudit, teamStats: teamStats, modelProjection: modelProjection, modelBase: modelBase, teamAdjust: teamAdjust, vacatedMinutes: vacatedMinutes, kalshiLine: kalshiLine, polyStat: polyStat, buildOddsMap: buildOddsMap, refresh: refreshLineupUI, switchMode: switchMode, mapperRows: mapperRows, guessStat: guessStat };
 
   loadState();
   renderLegend(); wire(); glWire();
