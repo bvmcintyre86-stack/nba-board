@@ -921,7 +921,7 @@
 
   // ═══ Game logs (gamelogs_nba_2026.js, built daily by the GitHub Action) ═══
   var GL = (typeof NBA_GAMELOGS !== 'undefined') ? NBA_GAMELOGS : null, glIdx = null;
-  var GC = { date: 0, opp: 1, home: 2, start: 3, min: 4, pts: 5, reb: 6, ast: 7, stl: 8, blk: 9, to: 10, fg3m: 11, team: 12 };
+  var GC = { date: 0, opp: 1, home: 2, start: 3, min: 4, pts: 5, reb: 6, ast: 7, stl: 8, blk: 9, to: 10, fg3m: 11, team: 12, gid: 13, fga: 14, fta: 15, oreb: 16, pos: 17 };
   function glFind(p){
     if (!GL) return null;
     if (!glIdx){ glIdx = {}; Object.keys(GL.players).forEach(function(k){ var e = GL.players[k], n = normalizeName(e.n); (glIdx[n] = glIdx[n] || []).push(e); }); }
@@ -1256,21 +1256,168 @@
       return '<span class="legend-item" title="' + esc(TAG_HELP[k]) + '"><span class="legend-dot" style="background:' + t.color + '"></span>' + (k === 'blowfav' ? 'Blowout risk' : t.label) + '</span>';
     }).join('');
   }
+  // ── Team stats for the card backs (from the game logs) ──
+  // Possessions = FGA + 0.44 FTA - OREB + TO, per 48 minutes. Ratings are points per 100
+  // possessions. "Allowed by position" is FanDuel points scored against a team by opposing
+  // guards / forwards / centers (ESPN's listed position), per game, vs. the league average.
+  var teamStatCache = null;
+  function posBucket(p){ p = String(p || '').toUpperCase(); if (!p) return null; if (p.charAt(0) === 'C') return 'C'; if (p.indexOf('G') >= 0) return 'G'; if (p.indexOf('F') >= 0) return 'F'; return null; }
+  function teamStats(){
+    if (!GL) return null;
+    if (teamStatCache && teamStatCache.gl === GL) return teamStatCache;
+    var G = {}, hasPoss = false, hasPos = false;
+    Object.keys(GL.players).forEach(function(k){ GL.players[k].w.forEach(function(r){
+      var gid = r[GC.gid], t = normTeam(r[GC.team]);
+      var g = G[gid] = G[gid] || { d: r[GC.date], teams: {} };
+      var a = g.teams[t] = g.teams[t] || { pts: 0, fga: 0, fta: 0, oreb: 0, to: 0, min: 0, fp: { G: 0, F: 0, C: 0 } };
+      a.pts += r[GC.pts]; a.to += r[GC.to]; a.min += r[GC.min];
+      if (r.length > GC.oreb){ a.fga += r[GC.fga] || 0; a.fta += r[GC.fta] || 0; a.oreb += r[GC.oreb] || 0; hasPoss = true; }
+      var bk = r.length > GC.pos ? posBucket(r[GC.pos]) : null;
+      if (bk){ a.fp[bk] += glFp(r); hasPos = true; }
+    }); });
+    function poss(x){ return x.fga + 0.44 * x.fta - x.oreb + x.to; }
+    var byTeam = {}, lg = { pace: [], fp: { G: [], F: [], C: [] }, rtg: [] };
+    Object.keys(G).forEach(function(gid){
+      var ts = Object.keys(G[gid].teams); if (ts.length !== 2) return;
+      ts.forEach(function(t, i){
+        var me = G[gid].teams[t], op = G[gid].teams[ts[1 - i]];
+        (byTeam[t] = byTeam[t] || []).push({ d: G[gid].d, me: me, op: op });
+      });
+    });
+    Object.keys(byTeam).forEach(function(t){ byTeam[t].sort(function(a, b){ return a.d.localeCompare(b.d); }); });
+    var T = {};
+    Object.keys(byTeam).forEach(function(t){
+      var all = byTeam[t], l10 = all.slice(-10), w = 0, l = 0;
+      all.forEach(function(g){ if (g.me.pts > g.op.pts) w++; else l++; });
+      var o = { games: all.length, w: w, l: l, n: l10.length,
+        ppg: l10.reduce(function(a, g){ return a + g.me.pts; }, 0) / l10.length,
+        oppg: l10.reduce(function(a, g){ return a + g.op.pts; }, 0) / l10.length };
+      if (hasPoss){
+        var pMe = 0, pOp = 0, sMe = 0, sOp = 0, pace = 0;
+        l10.forEach(function(g){ var a = poss(g.me), b = poss(g.op); pMe += a; pOp += b; sMe += g.me.pts; sOp += g.op.pts;
+          pace += (a + b) / 2 * 240 / Math.max(240, g.me.min); });
+        o.pace = pace / l10.length; o.ortg = sMe / pMe * 100; o.drtg = sOp / pOp * 100;
+        lg.pace.push(o.pace); lg.rtg.push(o.ortg);
+      }
+      if (hasPos){
+        o.allow = {};
+        ['G', 'F', 'C'].forEach(function(bk){ o.allow[bk] = l10.reduce(function(a, g){ return a + g.op.fp[bk]; }, 0) / l10.length; lg.fp[bk].push(o.allow[bk]); });
+      }
+      T[t] = o;
+    });
+    function avg(a){ return a.length ? a.reduce(function(x, y){ return x + y; }, 0) / a.length : null; }
+    function rank(key, desc, sub){
+      var list = Object.keys(T).filter(function(t){ var v = sub ? (T[t][key] || {})[sub] : T[t][key]; return v != null; });
+      list.sort(function(a, b){ var x = sub ? T[a][key][sub] : T[a][key], y = sub ? T[b][key][sub] : T[b][key]; return desc ? y - x : x - y; });
+      list.forEach(function(t, i){ (T[t].rk = T[t].rk || {})[key + (sub || '')] = i + 1; });
+    }
+    if (hasPoss){ rank('pace', true); rank('ortg', true); rank('drtg', false); }
+    if (hasPos) ['G', 'F', 'C'].forEach(function(bk){ rank('allow', true, bk); });
+    teamStatCache = { gl: GL, T: T, nTeams: Object.keys(T).length, hasPoss: hasPoss, hasPos: hasPos,
+      lg: { pace: avg(lg.pace), rtg: avg(lg.rtg), fp: { G: avg(lg.fp.G), F: avg(lg.fp.F), C: avg(lg.fp.C) } } };
+    return teamStatCache;
+  }
+  function gamePace(g){ var ts = teamStats(); if (!ts || !ts.hasPoss) return null; var a = ts.T[g.away], h = ts.T[g.home]; return a && h && a.pace && h.pace ? (a.pace + h.pace) / 2 : null; }
+
+  var flippedGames = {};
+  function barRow(team, val, max, color){
+    var pct = val == null ? 0 : Math.max(4, Math.round(val / max * 100));
+    return '<div class="bar-row"><div class="bar-team mono">' + esc(team) + '</div>' +
+      '<div class="bar-track"><div class="bar-fill" style="width:' + pct + '%;background:' + color + ';"></div></div>' +
+      '<div class="bar-val mono">' + (val == null ? '&mdash;' : val.toFixed(1)) + '</div></div>';
+  }
+  function shortName(n){ var t = String(n).split(' '); return t.length > 1 ? t[0].charAt(0) + '. ' + t.slice(1).join(' ') : n; }
+  function outsFor(team){ return M.players.filter(function(p){ return p.team === team && isOut(p) && (!GL || vacatedMinutes(p) >= 4); }); }
+  function cardFront(g, maxImp, paceRank){
+    var favSel = '<select class="line-edit" data-gid="' + esc(g.id) + '" data-field="fav">' +
+      ['away', 'home', 'pick'].map(function(v){ return '<option value="' + v + '"' + (g.fav === v ? ' selected' : '') + '>' + (v === 'pick' ? "Pick'em" : esc(g[v]) + ' fav') + '</option>'; }).join('') + '</select>';
+    var line = favSel + ' -<input type="number" step="0.5" min="0" class="line-edit" data-gid="' + esc(g.id) + '" data-field="spread" value="' + (g.spread || 0) + '"' + (g.fav === 'pick' ? ' disabled' : '') + ' style="width:48px;">' +
+      ' O/U <input type="number" step="0.5" min="150" class="line-edit wide" data-gid="' + esc(g.id) + '" data-field="total" value="' + (g.total || '') + '" placeholder="total">';
+    var tA = TAGS[sideTag(g, 'away')], tH = TAGS[sideTag(g, 'home')];
+    var pace = gamePace(g), outs = outsFor(g.away).concat(outsFor(g.home));
+    var info = [];
+    if (pace) info.push('<span title="Projected pace: average of both teams\' possessions per 48 over their last 10 games">Pace <b style="color:var(--chalk);">' + pace.toFixed(1) + '</b>' + (paceRank ? ' <span style="opacity:.7;">(#' + paceRank.i + ' of ' + paceRank.n + ')</span>' : '') + '</span>');
+    if (outs.length) info.push('<span title="Out players who\'ve been playing: their minutes are moved to teammates in the Model column" style="color:var(--brick);">Out: ' + outs.map(function(p){ return esc(shortName(p.name)); }).join(', ') + '</span>');
+    return '<div class="face face-front">' +
+      '<button class="flip-btn" title="Matchup view">&#8644;</button>' +
+      '<button class="remove" data-rm-game="' + esc(g.id) + '" title="Remove game">&times;</button>' +
+      '<div style="font-size:11px;color:var(--muted);margin-bottom:2px;min-height:16px;">' + esc(fmtTip(g.tip)) + '</div>' +
+      '<div class="matchup">' + esc(g.away) + '<span class="at">@</span>' + esc(g.home) + '</div>' +
+      '<div class="vegas-line mono">' + line + '</div>' +
+      barRow(g.away, implied(g, 'away'), maxImp, tA.color) + barRow(g.home, implied(g, 'home'), maxImp, tH.color) +
+      '<span class="tag-pill" title="' + esc(TAG_HELP[sideTag(g, 'away')]) + '" style="color:' + tA.color + ';background:' + tA.bg + ';">' + esc(g.away) + ' ' + tA.label + '</span> ' +
+      '<span class="tag-pill" title="' + esc(TAG_HELP[sideTag(g, 'home')]) + '" style="color:' + tH.color + ';background:' + tH.bg + ';">' + esc(g.home) + ' ' + tH.label + '</span>' +
+      (info.length ? '<div class="mono" style="font-size:11px;color:var(--muted);margin-top:7px;line-height:1.5;">' + info.join('<br>') + '</div>' : '') +
+      '</div>';
+  }
+  function cardBack(g){
+    var head = '<div class="mu-head"><span>' + esc(g.away) + ' @ ' + esc(g.home) + '</span><span class="hint">click to flip back</span></div>';
+    var ts = teamStats();
+    if (!ts) return '<div class="mu-wrap">' + head + '<div class="mu-empty">Matchup data comes from the game logs (gamelogs_nba_2026.js), which aren\'t loaded.</div></div>';
+    var A = ts.T[g.away], H = ts.T[g.home], N = ts.nTeams;
+    if (!A || !H) return '<div class="mu-wrap">' + head + '<div class="mu-empty">No game logs yet for ' + esc(!A ? g.away : g.home) + '.</div></div>';
+    function rk(o, k){ var r = o.rk && o.rk[k]; return r ? ' <span class="dim" style="display:inline">#' + r + '</span>' : ''; }
+    var rows = [];
+    function row(label, a, h, tip){ rows.push('<span class="l"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + label + '</span><div class="v">' + a + '</div><div class="v">' + h + '</div>'); }
+    row('Record', '<span><b>' + A.w + '-' + A.l + '</b></span>', '<span><b>' + H.w + '-' + H.l + '</b></span>');
+    row('Implied', '<span><b>' + (implied(g, 'away') == null ? '&mdash;' : implied(g, 'away').toFixed(1)) + '</b></span>', '<span><b>' + (implied(g, 'home') == null ? '&mdash;' : implied(g, 'home').toFixed(1)) + '</b></span>');
+    row('Pts / Opp', '<span>' + A.ppg.toFixed(1) + ' / ' + A.oppg.toFixed(1) + '</span>', '<span>' + H.ppg.toFixed(1) + ' / ' + H.oppg.toFixed(1) + '</span>', 'Points scored / allowed per game, last ' + Math.min(A.n, H.n) + ' games');
+    if (ts.hasPoss){
+      row('Pace', '<span><b>' + A.pace.toFixed(1) + '</b>' + rk(A, 'pace') + '</span>', '<span><b>' + H.pace.toFixed(1) + '</b>' + rk(H, 'pace') + '</span>', 'Possessions per 48, last 10 games. #1 = fastest of ' + N);
+      row('Off rtg', '<span><b>' + A.ortg.toFixed(1) + '</b>' + rk(A, 'ortg') + '</span>', '<span><b>' + H.ortg.toFixed(1) + '</b>' + rk(H, 'ortg') + '</span>', 'Points per 100 possessions, last 10. #1 = best offense');
+      row('Def rtg', '<span><b>' + A.drtg.toFixed(1) + '</b>' + rk(A, 'drtg') + '</span>', '<span><b>' + H.drtg.toFixed(1) + '</b>' + rk(H, 'drtg') + '</span>', 'Points allowed per 100 possessions, last 10. #1 = best defense');
+    }
+    var bd = '<div class="mu-bd"><div class="mu-bd-h">Team &middot; last ' + Math.min(A.n, H.n) + ' games</div><div class="mu-bd-grid">' + rows.join('') + '</div></div>';
+    // Position matchups: each offense vs. what the other defense allows to that position group.
+    var grid = '';
+    if (ts.hasPos){
+      function cell(def, bk){
+        var lgv = ts.lg.fp[bk], v = def.allow[bk]; if (!lgv || v == null) return '<div class="mu-cell"></div>';
+        var d = (v / lgv - 1) * 100, w = Math.min(50, Math.abs(d) / 20 * 50), cls = d >= 0 ? 'pos' : 'neg', left = d >= 0 ? 50 : 50 - w;
+        return '<div class="mu-cell" title="' + v.toFixed(1) + ' FanDuel pts/game allowed to ' + bk + ' (league ' + lgv.toFixed(1) + '), #' + def.rk['allow' + bk] + ' most of ' + N + '">' +
+          '<div class="mu-track"><div class="mu-mid"></div><div class="mu-fill ' + cls + '" style="left:' + left + '%;width:' + w + '%;"></div></div>' +
+          '<span class="mu-num mono ' + cls + '">' + (Math.round(d) === 0 ? '0' : (d > 0 ? '+' : '&minus;') + Math.abs(d).toFixed(0)) + '%</span></div>';
+      }
+      grid = '<div class="mu-bd-h" style="margin-top:2px;">FD pts allowed by position vs avg</div>' +
+        '<div class="mu-grid" title="Green = the defense they face gives up more FanDuel points to that position than average (good matchup). Last 10 games."><span></span><span class="mu-colh">' + esc(g.away) + ' vs ' + esc(g.home) + ' D</span><span class="mu-colh">' + esc(g.home) + ' vs ' + esc(g.away) + ' D</span>';
+      [['G', 'Guards'], ['F', 'Forwards'], ['C', 'Centers']].forEach(function(x){ grid += '<span class="mu-lbl">' + x[1] + '</span>' + cell(H, x[0]) + cell(A, x[0]); });
+      grid += '</div>';
+    } else {
+      grid = '<div class="mu-empty" style="padding:6px 0;">Position matchups and pace appear after the game-log file is rebuilt with the new columns (the next Action run does it automatically).</div>';
+    }
+    // Who's out and who gains; top projected plays.
+    function side(team){
+      var outs = outsFor(team), mates = M.players.filter(function(p){ return p.team === team && !isOut(p); });
+      var gains = mates.map(function(p){ return { p: p, m: modelProjection(p) }; }).filter(function(x){ return x.m && x.m.boost; })
+        .sort(function(a, b){ return b.m.boost.gain - a.m.boost.gain; }).slice(0, 3);
+      var top = mates.filter(function(p){ return p.salary; }).sort(function(a, b){ return proj(b) - proj(a); }).slice(0, 3);
+      var h = '';
+      if (outs.length) h += '<span style="color:var(--brick);white-space:normal;">Out: ' + outs.map(function(p){ return esc(shortName(p.name)); }).join(', ') + '</span>';
+      if (gains.length) h += gains.map(function(x){ return '<span><b>' + esc(shortName(x.p.name)) + '</b> <span class="dim" style="display:inline;color:var(--green);">+' + x.m.boost.gain.toFixed(1) + '</span></span>'; }).join('');
+      if (h) h = '<div class="v" style="margin-bottom:4px;">' + h + '</div>';
+      return h + '<div class="v">' + (top.length ? top.map(function(p){ return '<span data-gl="' + esc(p.id) + '"><b>' + esc(shortName(p.name)) + '</b> <span class="dim" style="display:inline">' + proj(p).toFixed(1) + ' &middot; $' + (p.salary / 1000).toFixed(1) + 'k</span></span>'; }).join('') : '<span class="dim">Load the player pool</span>') + '</div>';
+    }
+    var people = '<div class="mu-bd"><div class="mu-bd-h">News &amp; top projections</div><div class="mu-bd-grid" style="grid-template-columns:1fr 1fr;">' +
+      '<div>' + side(g.away) + '</div><div>' + side(g.home) + '</div></div></div>';
+    return '<div class="mu-wrap">' + head + grid + bd + people +
+      '<div class="mu-legend">From ESPN box scores through ' + esc((GL.meta.through || '').slice(5).replace('-', '/')) + '. Hover a name for his game log.</div></div>';
+  }
+  function sizeCard(card){
+    var inner = card.querySelector('.flip-inner'), back = card.querySelector('.face-back'); if (!inner || !back) return;
+    inner.style.minHeight = card.classList.contains('flipped') ? back.scrollHeight + 'px' : '';
+  }
   function renderGames(){
     var grid = $('gamesGrid');
     if (!M.games.length){ grid.innerHTML = '<div class="empty" style="grid-column:1/-1;">No games yet. Load from Unabated, upload the FanDuel CSV, or add one above.</div>'; return; }
     var gs = M.games.slice().sort(function(a, b){ return (a.tip || '').localeCompare(b.tip || '') || a.away.localeCompare(b.away); });
+    var maxImp = 1; gs.forEach(function(g){ ['away', 'home'].forEach(function(s2){ var v = implied(g, s2); if (v) maxImp = Math.max(maxImp, v); }); });
+    var paces = gs.map(gamePace).filter(function(v){ return v != null; }).sort(function(a, b){ return b - a; });
     grid.innerHTML = gs.map(function(g){
-      var rows = ['away', 'home'].map(function(side){
-        var team = g[side], t = TAGS[sideTag(g, side)], imp = implied(g, side);
-        return '<div class="gc-side"><span class="tm">' + esc(team) + '</span><span class="ntag" style="color:' + t.color + ';background:' + t.bg + ';" title="' + esc(TAG_HELP[sideTag(g, side)]) + '">' + t.label + '</span><span class="imp">' + (imp == null ? '&mdash;' : imp.toFixed(1)) + '</span></div>';
-      }).join('');
-      var fav = g.fav === 'pick' ? "Pick'em" : (g[g.fav] + ' -' + (g.spread || 0));
-      var line = g.total ? ('O/U ' + g.total + ' &middot; ' + fav) : '<span class="gc-noline">No line yet</span>';
-      return '<div class="nba-game-card"><button class="gc-rm" data-rm-game="' + esc(g.id) + '" title="Remove game">&times;</button>' +
-        '<div class="gc-head"><span>' + esc(g.away) + ' @ ' + esc(g.home) + '</span><span class="gc-tip">' + esc(fmtTip(g.tip)) + '</span></div>' +
-        '<div class="gc-line">' + line + '</div>' + rows + '</div>';
+      var pc = gamePace(g), pr = pc != null ? { i: paces.indexOf(pc) + 1, n: paces.length } : null;
+      return '<div class="game-card' + (flippedGames[g.id] ? ' flipped' : '') + '" data-card="' + esc(g.id) + '"><div class="flip-inner">' + cardFront(g, maxImp, pr) +
+        '<div class="face face-back">' + cardBack(g) + '</div></div></div>';
     }).join('');
+    grid.querySelectorAll('.game-card.flipped').forEach(sizeCard);
   }
   function addGame(away, home, total, fav, spread, extra){
     away = normTeam(away); home = normTeam(home);
@@ -2162,7 +2309,7 @@
       return '<div class="lu-card' + (i === M.activeIdx ? ' on' : '') + '" data-lu="' + i + '"><div class="lc-head"><span>LU ' + (i + 1) + '</span><span>' + s2.pts.toFixed(1) + ' pts &middot; ' + money(s2.sal) + '</span></div>' +
         SL.map(function(s){ var p = byId[l[s.key]]; return '<div class="lc-row"><span class="lc-slot">' + s.label + '</span><span>' + (p ? esc(p.name) : '<span style="color:var(--muted)">-</span>') + '</span><span class="lc-sal">' + (p ? '$' + (p.salary / 1000).toFixed(1) + 'k' : '') + '</span></div>'; }).join('') + '</div>';
     }).join('') : '';
-    renderExposure(); renderTable(); renderTopPlayers();
+    renderExposure(); renderTable(); renderTopPlayers(); renderGames();
   }
   function renderExposure(){
     var filled = M.lineups.filter(function(l){ return Object.keys(l).length; }), cnt = {};
@@ -2237,7 +2384,23 @@
       var g = addGame($('gAway').value, $('gHome').value, isNaN(tot) ? 0 : tot, $('gFav').value, isNaN(sp) ? 0 : sp);
       if (g){ ['gAway', 'gHome', 'gTotal', 'gSpread'].forEach(function(id){ $(id).value = ''; }); gamesChanged(); }
     };
-    $('gamesGrid').onclick = function(e){ var b = e.target.closest('[data-rm-game]'); if (!b) return; M.games = M.games.filter(function(g){ return g.id !== b.getAttribute('data-rm-game'); }); gamesChanged(); };
+    $('gamesGrid').onclick = function(e){
+      var b = e.target.closest('[data-rm-game]'); if (b){ M.games = M.games.filter(function(g){ return g.id !== b.getAttribute('data-rm-game'); }); gamesChanged(); return; }
+      if (e.target.closest('input,select,option,label')) return;
+      var card = e.target.closest('.game-card'); if (!card) return;
+      var id = card.getAttribute('data-card'), on = !card.classList.contains('flipped');
+      card.classList.toggle('flipped', on); if (on) flippedGames[id] = true; else delete flippedGames[id];
+      sizeCard(card);
+    };
+    $('gamesGrid').onchange = function(e){
+      var el = e.target.closest('.line-edit'); if (!el) return;
+      var g = M.games.find(function(x){ return x.id === el.getAttribute('data-gid'); }); if (!g) return;
+      var f = el.getAttribute('data-field');
+      if (f === 'fav'){ g.fav = el.value; if (g.fav === 'pick') g.spread = 0; }
+      else if (f === 'spread') g.spread = Math.abs(parseFloat(el.value)) || 0;
+      else if (f === 'total'){ var t = parseFloat(el.value); g.total = isNaN(t) ? 0 : t; }
+      gamesChanged();
+    };
     ['thBlowout', 'thHigh', 'thLow', 'thCeiling'].forEach(function(id){ $(id).onchange = gamesChanged; });
     $('loadUnabatedBtn').onclick = loadUnabated;
     $('refreshLinesBtn').onclick = refreshLines;
@@ -2293,7 +2456,7 @@
   window.NBASlateIQ = { statMeanFromLine: statMeanFromLine, buildProjection: buildProjection, parseCsvText: parseCsvText, loadPool: loadPool,
     optimize: optimize, bulkGenerate: bulkGenerate, state: function(){ return S; }, mode: function(){ return M; }, proj: proj, slots: slots, byId: function(){ return byId; },
     computeUnabated: computeUnabated, setRawUnabated: function(r){ rawUnabated = r; }, setBtMap: function(m){ btMap = m; }, ladderMeans: ladderMeans,
-    kalshiName: kalshiName, logRatios: logRatios, glStatus: glStatus, glHtml: glHtml, modelProjection: modelProjection, modelBase: modelBase, teamAdjust: teamAdjust, vacatedMinutes: vacatedMinutes, kalshiLine: kalshiLine, polyStat: polyStat, buildOddsMap: buildOddsMap, refresh: refreshLineupUI, switchMode: switchMode, mapperRows: mapperRows, guessStat: guessStat };
+    kalshiName: kalshiName, logRatios: logRatios, glStatus: glStatus, glHtml: glHtml, teamStats: teamStats, modelProjection: modelProjection, modelBase: modelBase, teamAdjust: teamAdjust, vacatedMinutes: vacatedMinutes, kalshiLine: kalshiLine, polyStat: polyStat, buildOddsMap: buildOddsMap, refresh: refreshLineupUI, switchMode: switchMode, mapperRows: mapperRows, guessStat: guessStat };
 
   loadState();
   renderLegend(); wire(); glWire();
