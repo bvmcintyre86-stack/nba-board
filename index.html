@@ -637,6 +637,11 @@
       </div>
     </details>
 
+    <details class="src-panel" id="predDebug" style="font-size:12px;">
+      <summary>Prediction market debug <span class="src-hint">what Kalshi and Polymarket returned, and where players dropped out</span></summary>
+      <div class="dbg-body" style="padding:8px 4px;line-height:1.5;">Load Prediction props to see this.</div>
+    </details>
+
     <div class="mapper" id="mapper">
       <h3>Map Unabated NBA prop types</h3>
       <div class="sub">Unabated sends NBA props as numbered types without names. Each row shows a type's typical line and a few example players. Pick the stat for each one and save; this is stored in your browser, so it's a one-time step. Rows marked "guess" were prefilled from the typical line.</div>
@@ -878,9 +883,10 @@
   // Turn expected stats into FanDuel points. Missing pieces are filled from combo props
   // (PRA - reb - ast, etc.); steals/blocks/turnovers fall back to an estimate.
   // Returns null when points or the reb/ast pair can't be pinned down (source then doesn't count).
-  function buildProjection(m, pos, rt){
+  function buildProjection(m, pos, rt, fb){
     m = Object.assign({}, m);
     var filled = [];
+    var ownCore = ['pts', 'reb', 'ast', 'pra', 'pr', 'pa', 'ra'].some(function(k){ return m[k] != null; });
     function fill(k, v, how){ if (m[k] == null && v != null && isFinite(v) && v >= 0){ m[k] = v; filled.push(k + ' from ' + how); } }
     for (var pass = 0; pass < 2; pass++){
       if (m.pra != null){
@@ -891,6 +897,11 @@
       if (m.pr != null){ if (m.reb != null) fill('pts', m.pr - m.reb, 'P+R'); if (m.pts != null) fill('reb', m.pr - m.pts, 'P+R'); }
       if (m.pa != null){ if (m.ast != null) fill('pts', m.pa - m.ast, 'P+A'); if (m.pts != null) fill('ast', m.pa - m.pts, 'P+A'); }
       if (m.ra != null){ if (m.ast != null) fill('reb', m.ra - m.ast, 'R+A'); if (m.reb != null) fill('ast', m.ra - m.reb, 'R+A'); }
+    }
+    // A venue with only some of points/rebounds/assists (common on prediction markets) borrows the
+    // missing ones from the fallback (sportsbooks, else the Model), so its own lines still count.
+    if (fb && fb.means && ownCore){
+      ['pts', 'reb', 'ast'].forEach(function(k){ fill(k, fb.means[k], fb.src); });
     }
     var parts = {}, approx = false, core;
     if (m.pts != null && m.reb != null && m.ast != null){
@@ -1765,11 +1776,12 @@
       });
     });
     var pool = {}; M.players.forEach(function(p){ pool[normalizeName(p.name)] = p; });
+    var resolveU = poolResolver();
     var out = {}, kept = 0, partial = 0;
     Object.keys(over).forEach(function(pid){
       var person = rawUnabated.people[pid]; if (!person) return;
       var nm = normalizeName(person.firstName + ' ' + person.lastName);
-      if (M.players.length && !pool[nm]) return;
+      if (M.players.length && !pool[nm]){ var rp = resolveU(person.firstName + ' ' + person.lastName); if (!rp) return; nm = normalizeName(rp.name); }
       var means = {}, books = [];
       Object.keys(over[pid]).forEach(function(stat){
         var c = consensusMean(stat, over[pid][stat], under[pid] && under[pid][stat]);
@@ -1803,6 +1815,7 @@
       M.loadedAt.unabated = rawUnabated.at;
     }
     M.unabated = out;
+    refinishPrediction();
     var nUnm = Object.keys(unmapped).length;
     setStatus('propsStatus', kept + ' players (' + ago(M.loadedAt.unabated) + ')' + (partial ? ', ' + partial + ' with incomplete props skipped' : '') + (nUnm ? ' - ' + nUnm + ' prop type(s) unmapped' : ''));
     renderTable(); renderTopPlayers(); refreshLineupUI(); saveState();
@@ -1813,6 +1826,74 @@
     if (was != null && !now) return { pulled: true };
     if (was != null && now && Math.abs(now.fp - was) >= 1.5) return { d: now.fp - was };
     return null;
+  }
+
+  // Missing points/rebounds/assists for a prediction-market player: sportsbook (Unabated) numbers
+  // first, else the Model's per-game numbers.
+  function fallbackMeans(p){
+    if (!p) return null;
+    var u = M.unabated[normalizeName(p.name)];
+    if (u && u.means) return { means: u.means, src: 'Unabated' };
+    var md = modelProjection(p);
+    if (md) return { means: md.stats, src: 'Model' };
+    return null;
+  }
+  // Match a market's player name to the FanDuel pool: exact (accents/suffixes ignored), else first
+  // initial + last name when that's unique (Nicolas/Nic Claxton, Herbert/Herb Jones).
+  function poolResolver(){
+    var exact = {}, il = {};
+    M.players.forEach(function(p){
+      var n = normalizeName(p.name); exact[n] = p;
+      var t = n.split(' '); if (t.length > 1){ var k = t[0].charAt(0) + ' ' + t.slice(1).join(' '); (il[k] = il[k] || []).push(p); }
+    });
+    return function(raw){
+      var n = normalizeName(raw); if (exact[n]) return exact[n];
+      var t = n.split(' '); if (t.length < 2) return null;
+      var c = il[t[0].charAt(0) + ' ' + t.slice(1).join(' ')];
+      return c && c.length === 1 ? c[0] : null;
+    };
+  }
+  var predDebug = { kalshi: null, poly: null };
+  function renderPredDebug(){
+    var el = $('predDebug'); if (!el) return;
+    function block(name, d){
+      if (!d) return '<div><b>' + name + '</b>: not loaded yet.</div>';
+      var steps = d.steps.map(function(x){ return '<tr><td style="text-align:left;">' + esc(x[0]) + '</td><td class="mono">' + x[1] + '</td></tr>'; }).join('');
+      var types = d.types ? Object.keys(d.types).sort(function(a, b){ return d.types[b] - d.types[a]; }).map(function(t){ return esc(t) + ' ' + d.types[t]; }).join(', ') : '';
+      return '<div style="margin-bottom:10px;"><b>' + name + '</b><table style="margin:4px 0;">' + steps + '</table>' +
+        (types ? '<div><span class="src-row-label">Market types seen:</span> ' + types + '</div>' : '') +
+        (d.unused && Object.keys(d.unused).length ? '<div><span class="src-row-label">Not recognized (skipped):</span> ' + Object.keys(d.unused).map(function(t){ return esc(t) + ' ' + d.unused[t]; }).join(', ') + '</div>' : '') +
+        (d.unmatched.length ? '<div><span class="src-row-label">Names not found in your FanDuel pool (' + d.unmatched.length + '):</span> ' + d.unmatched.slice(0, 60).map(esc).join(', ') + '</div>' : '') +
+        (d.noUsable.length ? '<div><span class="src-row-label">Matched but no usable price (all rungs under 10% or over 90%, or a different game date) (' + d.noUsable.length + '):</span> ' + d.noUsable.slice(0, 40).map(esc).join(', ') + '</div>' : '') +
+        (d.partial.length ? '<div><span class="src-row-label">Only some stats posted, rest borrowed from ' + 'Unabated/Model (' + d.partial.length + '):</span> ' + d.partial.slice(0, 40).map(esc).join(', ') + '</div>' : '') +
+        '</div>';
+    }
+    el.querySelector('.dbg-body').innerHTML = block('Kalshi', predDebug.kalshi) + block('Polymarket', predDebug.poly);
+  }
+  // Shared last step for Kalshi and Polymarket: candidates by raw name -> projections keyed by pool name.
+  function finishPrediction(cands, diagName, steps, extra){
+    var resolve = poolResolver(), out = {}, unmatched = [], noUsable = [], partial = [];
+    Object.keys(cands).forEach(function(n){
+      var c = cands[n], p = M.players.length ? resolve(c.raw) : null;
+      if (M.players.length && !p){ unmatched.push(c.raw); return; }
+      var means = ladderMeans(c.st, p);
+      if (!Object.keys(means).length){ noUsable.push(c.raw); return; }
+      var pj = buildProjection(means, p ? p.position : '', logRatios(p), fallbackMeans(p));
+      if (!pj){ noUsable.push(c.raw + ' (only ' + Object.keys(means).join('/') + ' posted; needs Unabated props or game logs to fill the rest)'); return; }
+      if (pj.filled.some(function(f){ return / from (Unabated|Model)$/.test(f); })) partial.push(c.raw + ' [' + Object.keys(means).join('/') + ']');
+      out[p ? normalizeName(p.name) : n] = pj;
+    });
+    var d = Object.assign({ steps: steps.concat([['Players in the markets', Object.keys(cands).length], ['Matched to your pool', Object.keys(cands).length - unmatched.length],
+      ['With a usable projection', Object.keys(out).length]]), unmatched: unmatched.sort(), noUsable: noUsable.sort(), partial: partial.sort() }, extra || {});
+    predDebug[diagName] = d; renderPredDebug();
+    lastPredCands[diagName] = { cands: cands, steps: steps, extra: extra };
+    return out;
+  }
+  // Re-run the last Kalshi/Polymarket pull against fresh Unabated numbers (partial players borrow from them).
+  var lastPredCands = {};
+  function refinishPrediction(){
+    if (lastPredCands.kalshi){ var k = lastPredCands.kalshi; M.kalshi = finishPrediction(k.cands, 'kalshi', k.steps, k.extra); setStatus('kalshiStatus', 'Kalshi: ' + Object.keys(M.kalshi).length + ' players (' + ago(M.loadedAt.kalshi) + ')'); }
+    if (lastPredCands.poly){ var q = lastPredCands.poly; M.poly = finishPrediction(q.cands, 'poly', q.steps, q.extra); setStatus('polymarketStatus', 'Polymarket: ' + Object.keys(M.poly).length + ' players (' + ago(M.loadedAt.poly) + ')'); }
   }
 
   // ═══ Kalshi ═══════════════════════════════════════════════════════
@@ -1913,8 +1994,8 @@
           var qp = quoteProb(bid, ask, last); if (!qp){ diag.noPrice++; return; }
           var tk = /-(\d{2})([A-Z]{3})(\d{2})([A-Z]+)$/.exec(ev.event_ticker || '') || /-(\d{2})([A-Z]{3})(\d{2})([A-Z]+)-/.exec(mk.ticker || '');
           var date = tk && MON[tk[2]] != null ? Date.UTC(2000 + +tk[1], MON[tk[2]], +tk[3]) : null;
-          var n = normalizeName(nm);
-          ((cands[n] = cands[n] || {})[rs.key] = cands[n][rs.key] || []).push({ L: L, prob: qp.prob, q: qp.q, date: date, teams: tk ? tk[4] : null, prot: rs.prot });
+          var n = normalizeName(nm), cc = cands[n] = cands[n] || { raw: nm, st: {} };
+          (cc.st[rs.key] = cc.st[rs.key] || []).push({ L: L, prob: qp.prob, q: qp.q, date: date, teams: tk ? tk[4] : null, prot: rs.prot });
           diag.kept++;
         }); }); });
         setStatus('kalshiStatus', 'Kalshi: loading markets (' + (series.length - queue.length) + ' of ' + series.length + ')...');
@@ -1922,13 +2003,7 @@
     }
     await Promise.all([worker(), worker(), worker()]);
     if (mode !== S.mode){ setStatus('kalshiStatus', 'Kalshi load discarded: you switched modes.'); return; }
-    var pool = {}; M.players.forEach(function(p){ pool[normalizeName(p.name)] = p; });
-    var out = {}, kept = 0;
-    Object.keys(cands).forEach(function(n){
-      if (M.players.length && !pool[n]) return;
-      var pj = buildProjection(ladderMeans(cands[n], pool[n]), pool[n] ? pool[n].position : '', logRatios(pool[n]));
-      if (pj){ out[n] = pj; kept++; }
-    });
+    var out = finishPrediction(cands, 'kalshi', [['Prop series used', series.length], ['Markets read', diag.markets], ['No player name', diag.noName], ['No line', diag.noLine], ['No live price', diag.noPrice]]), kept = Object.keys(out).length;
     M.kalshi = out; M.loadedAt.kalshi = Date.now();
     console.log('Kalshi NBA: ' + diag.markets + ' markets, ' + diag.kept + ' kept, ' + diag.noName + ' no name, ' + diag.noLine + ' no line, ' + diag.noPrice + ' no price (dead rungs, normal).' + (diag.noNameEx.length ? ' Examples with no player name: ' + diag.noNameEx.join(' || ') : ''));
     setStatus('kalshiStatus', 'Kalshi: ' + kept + ' players (' + ago(M.loadedAt.kalshi) + ')' + (failed ? ', ' + failed + ' group(s) failed' : ''));
@@ -1962,7 +2037,7 @@
     var now = Date.now();
     var ids = events.filter(function(e){ var t = e.startDate ? Date.parse(e.startDate) : NaN; return isNaN(t) || (t > now - 12 * 3600000 && t < now + 3 * 86400000); })
                     .map(function(e){ return parseInt(e.id, 10); }).filter(function(n){ return !isNaN(n); });
-    if (!ids.length){ setStatus('polymarketStatus', 'Polymarket: no NBA games found' + (evb ? ' in the next 3 days.' : ' (proxy did not answer).')); return; }
+    if (!ids.length){ predDebug.poly = { steps: [['NBA events returned by the proxy', events.length], ['Within the next 3 days', 0]], unmatched: [], noUsable: [], partial: [] }; renderPredDebug(); setStatus('polymarketStatus', 'Polymarket: no NBA games found' + (evb ? ' in the next 3 days.' : ' (proxy did not answer).')); return; }
     var markets = [], q = ids.slice(), missingRoute = false;
     async function w(){ while (q.length && !missingRoute){ var id = q.shift(); try {
       var r = await fetch(u + '/event-markets?id=' + id + '&_cb=' + Date.now(), { cache: 'no-store' });
@@ -1977,27 +2052,24 @@
       }
     }
     if (mode !== S.mode){ setStatus('polymarketStatus', 'Polymarket load discarded: you switched modes.'); return; }
-    var cands = {}, unk = {};
+    var cands = {}, unk = {}, types = {}, pd = { noName: 0, noLine: 0, noPrice: 0 };
+    window.NBASlateIQ.polyRaw = markets;   // console: NBASlateIQ.polyRaw to inspect what came back
     markets.forEach(function(mk){
+      types[mk.sportsMarketType] = (types[mk.sportsMarketType] || 0) + 1;
       var stat = polyStat(mk.sportsMarketType); if (!stat){ unk[mk.sportsMarketType] = (unk[mk.sportsMarketType] || 0) + 1; return; }
-      var nm = mk.metadata && mk.metadata.playerName; if (!nm) return;
-      var line = parseFloat(mk.line); if (isNaN(line)) return;
+      var nm = (mk.metadata && (mk.metadata.playerName || mk.metadata.player_name)) || mk.playerName; if (!nm){ pd.noName++; return; }
+      var line = parseFloat(mk.line); if (isNaN(line)){ pd.noLine++; return; }
       if (Number.isInteger(line) && /\+\s*$/.test((mk.metadata && mk.metadata.lineLabel) || '')) line -= 0.5;
       var bid = mk.bestBidQuote ? parseFloat(mk.bestBidQuote.value) : null, ask = mk.bestAskQuote ? parseFloat(mk.bestAskQuote.value) : null;
       var last = null; try { var oc = JSON.parse(mk.outcomes || '[]'), op = JSON.parse(mk.outcomePrices || '[]'), yi = oc.indexOf('Yes'); if (yi >= 0) last = parseFloat(op[yi]); } catch(e){}
-      var qp = quoteProb(bid, ask, last); if (!qp) return;
+      var qp = quoteProb(bid, ask, last); if (!qp){ pd.noPrice++; return; }
       var sm = /-nba-([a-z]{2,3})-([a-z]{2,3})-(\d{4})-(\d{2})-(\d{2})/.exec(String(mk.slug || ''));
-      var n = normalizeName(nm);
-      ((cands[n] = cands[n] || {})[stat] = cands[n][stat] || []).push({ L: line, prob: qp.prob, q: qp.q, date: sm ? Date.UTC(+sm[3], +sm[4] - 1, +sm[5]) : null, teams: sm ? (sm[1] + sm[2]).toUpperCase() : null });
+      var n = normalizeName(nm), cc = cands[n] = cands[n] || { raw: nm, st: {} };
+      (cc.st[stat] = cc.st[stat] || []).push({ L: line, prob: qp.prob, q: qp.q, date: sm ? Date.UTC(+sm[3], +sm[4] - 1, +sm[5]) : null, teams: sm ? (sm[1] + sm[2]).toUpperCase() : null });
     });
     if (Object.keys(unk).length) console.log('Polymarket market types not used:', unk);
-    var pool = {}; M.players.forEach(function(p){ pool[normalizeName(p.name)] = p; });
-    var out = {}, kept = 0;
-    Object.keys(cands).forEach(function(n){
-      if (M.players.length && !pool[n]) return;
-      var pj = buildProjection(ladderMeans(cands[n], pool[n]), pool[n] ? pool[n].position : '', logRatios(pool[n]));
-      if (pj){ out[n] = pj; kept++; }
-    });
+    var out = finishPrediction(cands, 'poly', [['NBA games found', ids.length], ['Markets read', markets.length], ['Player-prop markets recognized', markets.length - Object.keys(unk).reduce(function(a, k){ return a + unk[k]; }, 0)],
+      ['No player name', pd.noName], ['No line', pd.noLine], ['No live price', pd.noPrice]], { types: types, unused: unk }), kept = Object.keys(out).length;
     M.poly = out; M.loadedAt.poly = Date.now();
     setStatus('polymarketStatus', 'Polymarket: ' + kept + ' players (' + ago(M.loadedAt.poly) + ')');
     renderTable(); renderTopPlayers(); refreshLineupUI(); saveState();
@@ -2386,7 +2458,7 @@
   // ═══ Modes ════════════════════════════════════════════════════════
   function switchMode(mode){
     if (mode === S.mode) return;
-    S.mode = mode; M = S.modes[mode]; rebuildIndex();
+    S.mode = mode; M = S.modes[mode]; rebuildIndex(); lastPredCands = {};
     $('mainSlateBtn').classList.toggle('active', mode === 'main');
     $('singleGameBtn').classList.toggle('active', mode === 'sg');
     $('unabatedGame').style.display = mode === 'sg' ? '' : 'none';
