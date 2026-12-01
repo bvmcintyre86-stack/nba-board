@@ -602,6 +602,7 @@
         <select id="projSourceSel" style="font-size:12px;" title="Market = average of Unabated (sportsbooks) and Prediction (Kalshi + Polymarket averaged, counted once). Blend = 50/50 with FanDuel's FPPG. Players with no complete market number fall back to FPPG.">
           <option value="market">Market (Unabated + Prediction avg)</option>
           <option value="blend">Blend (FPPG + Market, 50/50)</option>
+          <option value="model">Model (game-log projection, Market fallback)</option>
           <option value="fppg">FanDuel FPPG</option>
         </select>
         <span class="src-panel-meta" id="dataSourcesMeta"></span>
@@ -662,6 +663,7 @@
           <th data-key="fppg">FPPG</th>
           <th data-key="mkt" title="Unabated: sportsbook props, de-vigged and turned into expected stats, then FanDuel points. Arrow = moved since your previous props load.">Mkt</th>
           <th data-key="pred" title="Prediction markets: Kalshi and Polymarket averaged (or whichever has the player). Counts as one source.">Pred</th>
+          <th data-key="model" title="Slate IQ Model: recent minutes x per-minute production from his game logs, tilted for this game's implied team total and blowout risk. Does not know injuries or news.">Model</th>
           <th data-key="proj" title="The number the optimizer uses, from the Projection source setting.">Proj</th>
           <th data-key="value" title="Proj per $1,000 of salary">Value</th>
           <th data-key="x5" title="Points still needed to reach 5x salary value (negative = already past it)">5x &Delta;</th>
@@ -949,6 +951,76 @@
     p._lr = { gl: GL, v: v };
     return v;
   }
+  // ── Model projection: minutes x per-minute production, from his game logs ──
+  // Minutes: recency-weighted over his last 10 games (last 3 carry about half the weight).
+  // Rates: per-minute over his last 15 games, pulled toward a position average by ~60 weighted minutes
+  // (about 2 recent games), so small samples don't swing it. Then a game-environment tilt from this
+  // game's implied team total vs. what his team has scored lately, and a minutes trim for
+  // starters in blowout spots. It does not know about injuries or lineup news.
+  var LG_RATE = { // per minute
+    PG: { pts: 0.50, reb: 0.13, ast: 0.19, stl: 0.034, blk: 0.012, to: 0.070 },
+    SG: { pts: 0.48, reb: 0.14, ast: 0.11, stl: 0.031, blk: 0.015, to: 0.050 },
+    SF: { pts: 0.45, reb: 0.19, ast: 0.09, stl: 0.030, blk: 0.020, to: 0.050 },
+    PF: { pts: 0.46, reb: 0.24, ast: 0.09, stl: 0.028, blk: 0.030, to: 0.055 },
+    C:  { pts: 0.47, reb: 0.31, ast: 0.09, stl: 0.026, blk: 0.050, to: 0.060 }
+  };
+  var MODEL_STATS = ['pts', 'reb', 'ast', 'stl', 'blk', 'to'];
+  var teamPtsIdx = null;
+  function teamRecentPts(team){
+    if (!GL) return null;
+    if (!teamPtsIdx){
+      var g = {};
+      Object.keys(GL.players).forEach(function(k){ GL.players[k].w.forEach(function(r){ var key = normTeam(r[GC.team]) + '|' + r[13]; g[key] = g[key] || { t: normTeam(r[GC.team]), d: r[GC.date], pts: 0 }; g[key].pts += r[GC.pts]; }); });
+      teamPtsIdx = {};
+      Object.values(g).forEach(function(x){ (teamPtsIdx[x.t] = teamPtsIdx[x.t] || []).push(x); });
+      Object.keys(teamPtsIdx).forEach(function(t){ teamPtsIdx[t].sort(function(a, b){ return a.d.localeCompare(b.d); }); });
+    }
+    var list = (teamPtsIdx[team] || []).slice(-10);
+    if (list.length < 3) return null;
+    return list.reduce(function(a, x){ return a + x.pts; }, 0) / list.length;
+  }
+  function modelProjection(p){
+    if (!p || !GL) return null;
+    var key = (p.teamImplied == null ? '' : p.teamImplied + ',' + p.spread);
+    if (p._mdl && p._mdl.gl === GL && p._mdl.key === key) return p._mdl.v;
+    var v = null, e = glFind(p);
+    var games = e ? e.w.filter(function(r){ return r[GC.min] > 0; }) : [];
+    if (games.length >= 3){
+      var g10 = games.slice(-10), W = 0, mins = 0;
+      g10.forEach(function(r, i){ var w = Math.pow(0.8, g10.length - 1 - i); W += w; mins += w * r[GC.min]; });
+      mins /= W;
+      var g15 = games.slice(-15), lg = LG_RATE[p.positions[0]] || LG_RATE.SF, K = 60, sMin = 0, sums = {};
+      MODEL_STATS.forEach(function(k){ sums[k] = 0; });
+      g15.forEach(function(r, i){ var w = Math.pow(0.9, g15.length - 1 - i); sMin += w * r[GC.min]; MODEL_STATS.forEach(function(k){ sums[k] += w * r[GC[k]]; }); });
+      var rate = {}; MODEL_STATS.forEach(function(k){ rate[k] = (sums[k] + K * lg[k]) / (sMin + K); });
+      var env = 0, envNote = 'no game line yet, no environment tilt', tAvg = teamRecentPts(p.team);
+      if (p.teamImplied != null && tAvg){
+        env = Math.max(-0.12, Math.min(0.12, p.teamImplied / tAvg - 1));
+        envNote = 'team implied ' + p.teamImplied.toFixed(1) + ' vs ' + tAvg.toFixed(1) + ' scored lately';
+      }
+      var minAdj = 1, sp = Math.abs(p.spread || 0);
+      if (mins >= 28 && sp > 8) minAdj = 1 - Math.min(0.08, 0.012 * (sp - 8));
+      var m = mins * minAdj, st = {};
+      st.pts = m * rate.pts * (1 + 0.8 * env);
+      st.ast = m * rate.ast * (1 + 0.8 * env);
+      st.reb = m * rate.reb * (1 + 0.3 * env);
+      st.stl = m * rate.stl; st.blk = m * rate.blk; st.to = m * rate.to;
+      var fp = st.pts + 1.2 * st.reb + 1.5 * st.ast + 3 * st.stl + 3 * st.blk - st.to;
+      v = { fp: Math.max(0, fp), min: m, rawMin: mins, minAdj: minAdj, stats: st, n: games.length, env: envNote, last: games[games.length - 1][GC.date] };
+    }
+    p._mdl = { gl: GL, key: key, v: v };
+    return v;
+  }
+  function modelTooltip(m, p){
+    if (!m) return GL ? 'No Model number: needs 3+ games played this season.' : 'No Model number: gamelogs_nba_2026.js not loaded.';
+    var s = m.stats;
+    return 'Model: ' + m.fp.toFixed(1) + ' FanDuel pts\n' +
+      'Minutes: ' + m.min.toFixed(1) + (m.minAdj < 1 ? ' (from ' + m.rawMin.toFixed(1) + ', trimmed for blowout risk)' : '') + '\n' +
+      'Pts ' + s.pts.toFixed(1) + ' | Reb ' + s.reb.toFixed(1) + ' | Ast ' + s.ast.toFixed(1) + ' | Stl ' + s.stl.toFixed(1) + ' | Blk ' + s.blk.toFixed(1) + ' | TO ' + s.to.toFixed(1) + '\n' +
+      'Environment: ' + m.env + '\n' +
+      m.n + ' games logged, last played ' + m.last.slice(5).replace('-', '/') + '. Does not know injuries or news.';
+  }
+
   // Hover game logs: last 10 games, then L5 / L10 / season averages.
   function glFp(r){ return r[GC.pts] + 1.2 * r[GC.reb] + 1.5 * r[GC.ast] + 3 * r[GC.stl] + 3 * r[GC.blk] - r[GC.to]; }
   var GL_SHOW = [['MIN', 'min'], ['PTS', 'pts'], ['REB', 'reb'], ['AST', 'ast'], ['STL', 'stl'], ['BLK', 'blk'], ['TO', 'to'], ['3PM', 'fg3m']];
@@ -1019,7 +1091,8 @@
   function slots(){ return S.mode === 'sg' ? SG_SLOTS : MAIN_SLOTS; }
   function rebuildIndex(){ byId = {}; M.players.forEach(function(p){ byId[p.id] = p; }); }
   function saveState(){
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch(e){ console.warn('Save failed', e); }
+    // Skip _cached fields (game-log lookups etc.): they're rebuilt on load and would blow the storage limit.
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(S, function(k, v){ return k.charAt(0) === '_' ? undefined : v; })); } catch(e){ console.warn('Save failed', e); }
   }
   function loadState(){
     try {
@@ -1053,11 +1126,13 @@
   }
   function proj(p){
     if (S.projSource === 'fppg') return p.fppg;
+    if (S.projSource === 'model'){ var md = modelProjection(p); if (md) return md.fp; var mk = market(p); return mk ? mk.fp : p.fppg; }
     var m = market(p);
     if (!m) return p.fppg;
     return S.projSource === 'blend' ? (p.fppg + m.fp) / 2 : m.fp;
   }
-  function projSourceUsed(p){ if (S.projSource === 'fppg') return 'FPPG'; return market(p) ? (S.projSource === 'blend' ? 'Blend' : 'Market') : 'FPPG (no market yet)'; }
+  function projSourceUsed(p){ if (S.projSource === 'fppg') return 'FPPG';
+    if (S.projSource === 'model') return modelProjection(p) ? 'Model' : (market(p) ? 'Market (no Model yet)' : 'FPPG (no Model or market)'); return market(p) ? (S.projSource === 'blend' ? 'Blend' : 'Market') : 'FPPG (no market yet)'; }
 
   // ═══ Games ═════════════════════════════════════════════════════════
   function implied(g, side){
@@ -1682,6 +1757,7 @@
       case 'mkt': var u = M.unabated[normalizeName(p.name)]; return u ? u.fp : -1;
       case 'pred': var pr = prediction(p); return pr ? pr.fp : -1;
       case 'proj': return proj(p);
+      case 'model': var mdl = modelProjection(p); return mdl ? mdl.fp : -1;
       case 'value': return p.salary ? proj(p) / (p.salary / 1000) : 0;
       case 'x5': return p.salary ? (p.salary / 1000) * 5 - proj(p) : 0;
       case 'name': case 'team': case 'opp': case 'tag': return String(p[key] || '');
@@ -1728,6 +1804,7 @@
         '<td class="mono">' + money(p.salary) + '</td><td class="mono">' + p.fppg.toFixed(1) + '</td>' +
         '<td class="mono" style="color:' + (u ? 'var(--teal)' : 'var(--muted)') + ';cursor:help;white-space:nowrap;" title="' + esc(projTooltip(u, 'Unabated')) + '">' + (u ? u.fp.toFixed(1) + (u.approx ? '*' : '') : '&mdash;') + mvHtml + '</td>' +
         '<td class="mono" style="color:' + (pr ? 'var(--gold)' : 'var(--muted)') + ';cursor:help;" title="' + esc(predTip) + '">' + (pr ? pr.fp.toFixed(1) : '&mdash;') + '</td>' +
+        (function(){ var md = modelProjection(p); return '<td class="mono" style="color:' + (md ? 'var(--violet)' : 'var(--muted)') + ';cursor:help;" title="' + esc(modelTooltip(md, p)) + '">' + (md ? md.fp.toFixed(1) : '&mdash;') + '</td>'; })() +
         '<td class="mono" style="font-weight:600;" title="' + esc(projSourceUsed(p)) + '">' + pj.toFixed(1) + '</td>' +
         '<td class="mono">' + val.toFixed(2) + '</td>' +
         '<td class="mono" style="color:' + (x5 <= 0 ? 'var(--gold)' : x5 <= 3 ? 'var(--teal)' : 'var(--muted)') + ';">' + (x5 > 0 ? '+' : '') + x5.toFixed(1) + '</td>' +
@@ -1755,18 +1832,19 @@
     }).join('') : '';
     if (!ids.length){ $('tpTable').innerHTML = ''; return; }
     var list = ids.filter(function(id){ return !S.tpPos || byId[id].positions.indexOf(S.tpPos) >= 0; }).map(function(id){ return byId[id]; });
-    var lu = inLineupIds(), html = '<tr><th>Tier</th><th>Pos</th><th style="text-align:left;">Player</th><th>Team</th><th>Salary</th><th>Proj</th><th>Mkt</th><th>Pred</th><th>Value</th><th>Team total</th><th>Script</th><th>Rank</th><th>Set tier</th><th></th><th></th></tr>';
+    var lu = inLineupIds(), html = '<tr><th>Tier</th><th>Pos</th><th style="text-align:left;">Player</th><th>Team</th><th>Salary</th><th>Proj</th><th>Mkt</th><th>Pred</th><th>Model</th><th>Value</th><th>Team total</th><th>Script</th><th>Rank</th><th>Set tier</th><th></th><th></th></tr>';
     [1, 2, 3, 0].forEach(function(tier){
       var grp = list.filter(function(p){ return (M.topPlayers[p.id].tier || 0) === tier; })
                     .sort(function(a, b){ return (M.topPlayers[a.id].rank || 0) - (M.topPlayers[b.id].rank || 0); });
       if (!grp.length) return;
-      html += '<tr class="tp-tier-hdr-row"><td colspan="15"><span class="tp-tier-badge t' + tier + '">' + (tier || '&mdash;') + '</span> ' + (tier ? 'Tier ' + tier : 'Untiered') + ' (' + grp.length + ')</td></tr>';
+      html += '<tr class="tp-tier-hdr-row"><td colspan="16"><span class="tp-tier-badge t' + tier + '">' + (tier || '&mdash;') + '</span> ' + (tier ? 'Tier ' + tier : 'Untiered') + ' (' + grp.length + ')</td></tr>';
       grp.forEach(function(p){
         var n = normalizeName(p.name), u = M.unabated[n], pr = prediction(p), pj = proj(p), t = TAGS[p.tag] || TAGS.unmatched;
         html += '<tr><td><span class="tp-tier-badge t' + tier + '">' + (tier || '&mdash;') + '</span></td><td>' + esc(p.position) + '</td>' +
           '<td class="nm" data-gl="' + esc(p.id) + '">' + esc(p.name) + (p.inj ? '<span class="inj ' + esc(p.inj) + '">' + esc(p.inj) + '</span>' : '') + '</td><td>' + esc(p.team) + '</td>' +
           '<td class="mono">' + money(p.salary) + '</td><td class="mono" style="font-weight:600;">' + pj.toFixed(1) + '</td>' +
           '<td class="mono" style="color:var(--teal);">' + (u ? u.fp.toFixed(1) : '&mdash;') + '</td><td class="mono" style="color:var(--gold);">' + (pr ? pr.fp.toFixed(1) : '&mdash;') + '</td>' +
+          '<td class="mono" style="color:var(--violet);">' + (modelProjection(p) ? modelProjection(p).fp.toFixed(1) : '&mdash;') + '</td>' +
           '<td class="mono">' + (p.salary ? (pj / (p.salary / 1000)).toFixed(2) : '') + '</td><td class="mono">' + (p.teamImplied == null ? '&mdash;' : p.teamImplied.toFixed(1)) + '</td>' +
           '<td><span class="ntag" style="color:' + t.color + ';background:' + t.bg + ';">' + t.label + '</span></td>' +
           '<td><button class="rk-btn" data-rk="' + esc(p.id) + '" data-d="-1" title="Move up">&#9650;</button><button class="rk-btn" data-rk="' + esc(p.id) + '" data-d="1" title="Move down">&#9660;</button></td>' +
@@ -1814,23 +1892,29 @@
   // diversifying). Multi-start greedy, then single and paired swaps until nothing improves.
   function tierBonus(p){ var t = M.topPlayers[p.id]; if (!t) return 0; return t.tier === 1 ? 12 : t.tier === 2 ? 6 : t.tier === 3 ? 3 : 1; }
   function optimize(opts){
-    var SL = slots(), capV = cap(), locked = opts.locked || {}, score = opts.score;
+    var SL = slots(), capV = cap(), locked = opts.locked || {}, scoreFn = opts.score;
     var usedLocked = {}; Object.keys(locked).forEach(function(k){ usedLocked[locked[k]] = 1; });
     var open = SL.filter(function(s){ return !locked[s.key]; });
     var lockedSal = 0; Object.keys(locked).forEach(function(k){ var p = byId[locked[k]]; if (p) lockedSal += p.salary; });
     var pool = opts.pool.filter(function(p){ return !usedLocked[p.id]; });
+    // Scores are computed once up front: projections are slow to recompute inside the search.
+    var scMap = {}; pool.forEach(function(p){ scMap[p.id] = scoreFn(p); });
+    function score(p){ return scMap[p.id]; }
     if (!open.length) return { lu: Object.assign({}, locked), obj: 0 };
     var cand = {};
     open.forEach(function(s){
       var el = pool.filter(function(p){ return eligible(p, s); });
       var byScore = el.slice().sort(function(a, b){ return score(b) - score(a); }).slice(0, 45);
       var byVal = el.slice().sort(function(a, b){ return score(b) / b.salary - score(a) / a.salary; }).slice(0, 30);
+      // The cheapest few too, so a lineup heavy on stars can always be completed under the cap.
+      var cheap = el.slice().sort(function(a, b){ return a.salary - b.salary || score(b) - score(a); }).slice(0, 8);
       var seen = {}, c = [];
-      byScore.concat(byVal).forEach(function(p){ if (!seen[p.id]){ seen[p.id] = 1; c.push(p); } });
+      byScore.concat(byVal, cheap).forEach(function(p){ if (!seen[p.id]){ seen[p.id] = 1; c.push(p); } });
       cand[s.key] = c;
     });
     if (open.some(function(s){ return !cand[s.key].length; })) return null;
-    var minSal = Math.min.apply(null, pool.map(function(p){ return p.salary; }));
+    var minSlotSal = {};
+    open.forEach(function(s){ minSlotSal[s.key] = Math.min.apply(null, cand[s.key].map(function(p){ return p.salary; })); });
     var teamsReq = opts.bothTeams || null;
     function valid(asg){
       var sal = lockedSal, ids = {};
@@ -1852,47 +1936,65 @@
       var order = open.map(function(s, i){ return i; }).sort(function(a, b){ return (open[a].elig ? open[a].elig.length : 9) - (open[b].elig ? open[b].elig.length : 9) || slotMult(open[b]) - slotMult(open[a]) || Math.random() - 0.5; });
       var asg = new Array(open.length), used = {}, sal = lockedSal, ok = true;
       for (var oi = 0; oi < order.length; oi++){
-        var si = order[oi], remainingSlots = order.length - oi - 1;
-        var opts2 = cand[open[si].key].filter(function(p){ return !used[p.id] && sal + p.salary + remainingSlots * minSal <= capV; });
+        var si = order[oi], restMin = 0;
+        for (var rj = oi + 1; rj < order.length; rj++) restMin += minSlotSal[open[order[rj]].key];
+        var opts2 = cand[open[si].key].filter(function(p){ return !used[p.id] && sal + p.salary + restMin <= capV; });
         if (!opts2.length){ ok = false; break; }
         opts2.sort(function(a, b){ return score(b) - score(a); });
         var pick = opts2[Math.min(opts2.length - 1, Math.floor(Math.random() * Math.min(r === 0 ? 1 : 4, opts2.length)))];
         asg[si] = pick; used[pick.id] = 1; sal += pick.salary;
       }
       if (!ok) continue;
-      // Local search.
-      var cur = objective(asg), improved = true, guard = 0;
-      if (!valid(asg)) cur = -Infinity;
-      while (improved && guard++ < 40){
+      // Local search. Salary and duplicate checks are done incrementally (this loop runs
+      // tens of thousands of times); the slower full check only runs when Single Game rules apply.
+      var extra = !!(teamsReq || opts.check);
+      var cur = valid(asg) ? objective(asg) : -Infinity, improved = true, guard = 0;
+      var salNow = lockedSal, have = {};
+      asg.forEach(function(p){ salNow += p.salary; have[p.id] = 1; });
+      var mult = open.map(slotMult);
+      while (improved && guard++ < 40 && cur > -Infinity){
         improved = false;
         for (var i = 0; i < open.length; i++){
-          var keep = asg[i];
-          cand[open[i].key].forEach(function(p){
-            if (p === asg[i]) return;
-            var prev = asg[i]; asg[i] = p;
-            if (valid(asg)){ var o = objective(asg); if (o > cur + 1e-9){ cur = o; keep = p; improved = true; } }
-            asg[i] = prev;
-          });
-          asg[i] = keep;
+          var list = cand[open[i].key], bestP = null, bestGain = 1e-9, base = asg[i];
+          for (var ci = 0; ci < list.length; ci++){
+            var p = list[ci];
+            if (have[p.id] || salNow - base.salary + p.salary > capV) continue;
+            var gain = mult[i] * (score(p) - score(base));
+            if (gain <= bestGain) continue;
+            if (extra){ asg[i] = p; var okx = valid(asg); asg[i] = base; if (!okx) continue; }
+            bestGain = gain; bestP = p;
+          }
+          if (bestP){ delete have[base.id]; have[bestP.id] = 1; salNow += bestP.salary - base.salary; asg[i] = bestP; cur += bestGain; improved = true; }
         }
         // Swap two placed players between slots (moves the best one into MVP, etc.).
         for (var a = 0; a < open.length; a++) for (var b2 = a + 1; b2 < open.length; b2++){
+          if (mult[a] === mult[b2]) continue;
           if (!eligible(asg[a], open[b2]) || !eligible(asg[b2], open[a])) continue;
-          var t1 = asg[a]; asg[a] = asg[b2]; asg[b2] = t1;
-          var o2 = valid(asg) ? objective(asg) : -Infinity;
-          if (o2 > cur + 1e-9){ cur = o2; improved = true; } else { t1 = asg[a]; asg[a] = asg[b2]; asg[b2] = t1; }
+          var g2 = (mult[a] - mult[b2]) * (score(asg[b2]) - score(asg[a]));
+          if (g2 > 1e-9){ var t1 = asg[a]; asg[a] = asg[b2]; asg[b2] = t1; if (extra && !valid(asg)){ t1 = asg[a]; asg[a] = asg[b2]; asg[b2] = t1; continue; } cur += g2; improved = true; }
         }
         if (improved) continue;
         // Paired replacements (frees salary in one slot to upgrade another).
         for (var x = 0; x < open.length && !improved; x++) for (var y = x + 1; y < open.length && !improved; y++){
           var cx = cand[open[x].key].slice(0, 25), cy = cand[open[y].key].slice(0, 25), px = asg[x], py = asg[y];
-          for (var ix = 0; ix < cx.length; ix++){ for (var iy = 0; iy < cy.length; iy++){
-            asg[x] = cx[ix]; asg[y] = cy[iy];
-            if ((asg[x] !== px || asg[y] !== py) && valid(asg)){ var o3 = objective(asg); if (o3 > cur + 1e-9){ cur = o3; px = asg[x]; py = asg[y]; improved = true; } }
-          } }
-          asg[x] = px; asg[y] = py;
+          var salRest = salNow - px.salary - py.salary, baseVal = mult[x] * score(px) + mult[y] * score(py);
+          var bx = null, by = null, bg = 1e-9;
+          for (var ix = 0; ix < cx.length; ix++){
+            var qx = cx[ix]; if (qx !== px && have[qx.id] && qx !== py) continue;
+            var sx = mult[x] * score(qx), salx = salRest + qx.salary;
+            for (var iy = 0; iy < cy.length; iy++){
+              var qy = cy[iy]; if (qy === qx || (qy !== py && have[qy.id] && qy !== px)) continue;
+              if (salx + qy.salary > capV) continue;
+              var gg = sx + mult[y] * score(qy) - baseVal;
+              if (gg <= bg) continue;
+              if (extra){ asg[x] = qx; asg[y] = qy; var oky = valid(asg); asg[x] = px; asg[y] = py; if (!oky) continue; }
+              bg = gg; bx = qx; by = qy;
+            }
+          }
+          if (bx){ delete have[px.id]; delete have[py.id]; have[bx.id] = 1; have[by.id] = 1; salNow = salRest + bx.salary + by.salary; asg[x] = bx; asg[y] = by; cur += bg; improved = true; }
         }
       }
+      cur = valid(asg) ? objective(asg) : -Infinity;
       if (cur > bestObj && valid(asg)){ bestObj = cur; best = asg.slice(); }
     }
     if (!best) return null;
@@ -2009,9 +2111,9 @@
     var SL = slots(), rows = [];
     rows.push('GAMES'); rows.push(['Away', 'Home', 'Total', 'Favorite', 'Spread', 'Away implied', 'Home implied', 'Away tag', 'Home tag'].map(q).join(','));
     M.games.forEach(function(g){ rows.push([g.away, g.home, g.total, g.fav === 'pick' ? 'pick' : g[g.fav], g.spread, round1(implied(g, 'away') || 0), round1(implied(g, 'home') || 0), TAGS[sideTag(g, 'away')].label, TAGS[sideTag(g, 'home')].label].map(q).join(',')); });
-    rows.push(''); rows.push('PLAYERS'); rows.push(['Player', 'Pos', 'Team', 'Salary', 'FPPG', 'Unabated', 'Prediction', 'Proj', 'Top tier', 'Injury'].map(q).join(','));
+    rows.push(''); rows.push('PLAYERS'); rows.push(['Player', 'Pos', 'Team', 'Salary', 'FPPG', 'Unabated', 'Prediction', 'Model', 'Proj', 'Top tier', 'Injury'].map(q).join(','));
     M.players.forEach(function(p){ var u = M.unabated[normalizeName(p.name)], pr = prediction(p), t = M.topPlayers[p.id];
-      rows.push([p.name, p.position, p.team, p.salary, p.fppg.toFixed(1), u ? u.fp.toFixed(1) : '', pr ? pr.fp.toFixed(1) : '', proj(p).toFixed(1), t ? (t.tier || 'untiered') : '', p.inj].map(q).join(',')); });
+      var md = modelProjection(p); rows.push([p.name, p.position, p.team, p.salary, p.fppg.toFixed(1), u ? u.fp.toFixed(1) : '', pr ? pr.fp.toFixed(1) : '', md ? md.fp.toFixed(1) : '', proj(p).toFixed(1), t ? (t.tier || 'untiered') : '', p.inj].map(q).join(',')); });
     rows.push(''); rows.push('LINEUPS'); rows.push(['Lineup', 'Salary', 'Proj'].concat(SL.map(function(s){ return s.label; })).map(q).join(','));
     M.lineups.forEach(function(l, i){ var s = luStats(l); if (!s.n) return; rows.push(['LU ' + (i + 1), s.sal, s.pts.toFixed(1)].concat(SL.map(function(sl){ var p = byId[l[sl.key]]; return p ? p.name : ''; })).map(q).join(',')); });
     download('nba_slate_iq_' + new Date().toISOString().slice(0, 10) + '.csv', rows.join('\n'));
@@ -2106,7 +2208,7 @@
   window.NBASlateIQ = { statMeanFromLine: statMeanFromLine, buildProjection: buildProjection, parseCsvText: parseCsvText, loadPool: loadPool,
     optimize: optimize, bulkGenerate: bulkGenerate, state: function(){ return S; }, mode: function(){ return M; }, proj: proj, slots: slots, byId: function(){ return byId; },
     computeUnabated: computeUnabated, setRawUnabated: function(r){ rawUnabated = r; }, setBtMap: function(m){ btMap = m; }, ladderMeans: ladderMeans,
-    kalshiName: kalshiName, logRatios: logRatios, glStatus: glStatus, glHtml: glHtml, kalshiLine: kalshiLine, polyStat: polyStat, buildOddsMap: buildOddsMap, refresh: refreshLineupUI, switchMode: switchMode, mapperRows: mapperRows, guessStat: guessStat };
+    kalshiName: kalshiName, logRatios: logRatios, glStatus: glStatus, glHtml: glHtml, modelProjection: modelProjection, kalshiLine: kalshiLine, polyStat: polyStat, buildOddsMap: buildOddsMap, refresh: refreshLineupUI, switchMode: switchMode, mapperRows: mapperRows, guessStat: guessStat };
 
   loadState();
   renderLegend(); wire(); glWire();
