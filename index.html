@@ -672,6 +672,7 @@
       <label class="stack-chk"><input type="checkbox" id="mktOnlyFilter"> Has market projection</label>
       <label class="stack-chk" title="Players whose Unabated projection moved 1.5+ pts since the previous props load, or whose props were pulled."><input type="checkbox" id="movedFilter"> Moved since last load</label>
       <label class="stack-chk" title="Players whose Model number went up 1+ point because a teammate is out"><input type="checkbox" id="boostFilter"> Teammate out</label>
+      <label class="stack-chk" title="Prediction markets price him 30%+ below the sportsbooks: often a chance he sits. Check the injury report."><input type="checkbox" id="riskFilter"> Availability risk</label>
       <label class="stack-chk"><input type="checkbox" id="showOutFilter"> Show out / marked-out</label>
       <span class="row-count" id="rowCount"></span>
     </div>
@@ -1234,10 +1235,27 @@
     if (!parts.length) return null;
     return { fp: parts.reduce(function(a, b){ return a + b.fp; }, 0) / parts.length, parts: parts };
   }
+  // Availability risk: prediction markets settle on the stat whether or not he plays, while
+  // sportsbooks void props for a player who sits. When Pred is 30%+ below the sportsbooks (and below
+  // the Model too, if he has one), the markets are likely pricing a chance he sits or leaves early.
+  // Those players are flagged, and Pred is left out of their Market average so the projection
+  // assumes he plays, like the books do. The news decides whether to use him.
+  var RISK_GAP = 0.30;
+  function availRisk(p){
+    var u = M.unabated[normalizeName(p.name)], pr = prediction(p);
+    if (!u || !pr || u.fp < 8 || pr.fp >= (1 - RISK_GAP) * u.fp) return null;
+    var md = modelProjection(p);
+    if (md && pr.fp >= (1 - RISK_GAP) * md.fp) return null;
+    return { pred: pr.fp, books: u.fp, model: md ? md.fp : null, gap: 1 - pr.fp / u.fp };
+  }
+  function riskText(r){
+    return 'Availability risk: prediction markets price him ' + Math.round(r.gap * 100) + '% below the sportsbooks (' + r.pred.toFixed(1) + ' vs ' + r.books.toFixed(1) +
+      (r.model != null ? ', Model ' + r.model.toFixed(1) : '') + '). Usually a chance he sits or leaves early. Pred is left out of his Market average; check the injury report.';
+  }
   function market(p){
     var u = M.unabated[normalizeName(p.name)], pr = prediction(p), parts = [];
     if (u) parts.push({ src: 'Unabated', fp: u.fp });
-    if (pr) parts.push({ src: 'Prediction', fp: pr.fp });
+    if (pr && !availRisk(p)) parts.push({ src: 'Prediction', fp: pr.fp });
     if (!parts.length) return null;
     return { fp: parts.reduce(function(a, b){ return a + b.fp; }, 0) / parts.length, parts: parts };
   }
@@ -2164,10 +2182,12 @@
     if (stale.length) flag('warn', 'Possibly stale book lines (median is used, so one outlier has little effect): ' + stale.slice(0, 12).join('; ') + (stale.length > 12 ? ' and ' + (stale.length - 12) + ' more' : ''));
     else if (nU) ok.push('No book is far off the others on any line');
     // 4. Players where the sources disagree a lot (news, role change, or a bad line).
-    var dis = [];
-    M.players.forEach(function(p){ var n = normalizeName(p.name), u = U[n], pr = prediction(p), md = modelProjection(p);
+    var dis = [], risks = [];
+    M.players.forEach(function(p){ var n = normalizeName(p.name), u = U[n], pr = prediction(p), md = modelProjection(p), rk = availRisk(p);
+      if (rk && !isOut(p)){ risks.push('<a href="#" data-audit="' + esc(p.id) + '">' + esc(p.name) + '</a> Pred ' + rk.pred.toFixed(1) + ' vs books ' + rk.books.toFixed(1)); return; }
       if (u && pr && Math.abs(u.fp - pr.fp) / Math.max(10, u.fp) > 0.15) dis.push('<a href="#" data-audit="' + esc(p.id) + '">' + esc(p.name) + '</a> Unabated ' + u.fp.toFixed(1) + ' vs Pred ' + pr.fp.toFixed(1));
       else if (u && md && !isOut(p) && Math.abs(u.fp - md.fp) / Math.max(10, u.fp) > 0.3) dis.push('<a href="#" data-audit="' + esc(p.id) + '">' + esc(p.name) + '</a> Unabated ' + u.fp.toFixed(1) + ' vs Model ' + md.fp.toFixed(1)); });
+    if (risks.length) flag('warn', 'Availability risk (prediction markets 30%+ below the books, likely a chance he sits; Pred left out of his Market average, check the injury report): ' + risks.join('; '));
     if (dis.length) flag('info', 'Sources disagree (worth a look: often news or a role change): ' + dis.slice(0, 15).join('; ') + (dis.length > 15 ? ' and ' + (dis.length - 15) + ' more' : ''));
     $('auditBody').innerHTML = '<div class="aud-h"><b>Prop check</b> <span>' + nU + ' Unabated players, ' + Object.keys(M.kalshi).length + ' Kalshi, ' + Object.keys(M.poly).length + ' Polymarket</span></div>' +
       '<ul class="aud-list">' + (out.length ? out.join('') : '<li class="good">No problems found.</li>') + ok.map(function(x){ return '<li class="good">' + x + '</li>'; }).join('') + '</ul>' +
@@ -2204,7 +2224,7 @@
     var body = $('poolBody'), ps = M.players;
     $('poolEmpty').style.display = ps.length ? 'none' : '';
     var q = ($('searchBox').value || '').toLowerCase(), pos = $('posFilter').value, tm = $('teamFilter').value, gm = $('gameFilter').value, tg = $('tagFilter').value;
-    var mktOnly = $('mktOnlyFilter').checked, moved = $('movedFilter').checked, showOut = $('showOutFilter').checked, boosted = $('boostFilter').checked;
+    var mktOnly = $('mktOnlyFilter').checked, moved = $('movedFilter').checked, showOut = $('showOutFilter').checked, boosted = $('boostFilter').checked, riskOnly = $('riskFilter').checked;
     var lu = inLineupIds();
     var rows = ps.filter(function(p){
       if (!showOut && isOut(p)) return false;
@@ -2215,6 +2235,7 @@
       if (tg && p.tag !== tg) return false;
       if (mktOnly && !market(p)) return false;
       if (moved && !moveInfo(p)) return false;
+      if (riskOnly && !availRisk(p)) return false;
       if (boosted){ var mb = modelProjection(p); if (!mb || !mb.boost) return false; }
       return true;
     });
@@ -2231,15 +2252,16 @@
       if (pr && pr.parts.length === 2) predTip = 'Average of Kalshi ' + pr.parts[0].fp.toFixed(1) + ' and Polymarket ' + pr.parts[1].fp.toFixed(1) + '\n\n' + predTip;
       var val = p.salary ? pj / (p.salary / 1000) : 0, x5 = p.salary ? (p.salary / 1000) * 5 - pj : 0;
       if (Math.abs(x5) < 0.05) x5 = 0;
+      var risk = availRisk(p);
       var injB = p.inj ? '<span class="inj ' + esc(p.inj) + '" title="' + esc(p.injDet || p.inj) + '">' + esc(p.inj) + '</span>' : '';
       var top = !!M.topPlayers[p.id], marked = isMarkedOut(p);
       return '<tr data-id="' + esc(p.id) + '" class="' + (isOut(p) ? 'is-out ' : '') + (lu[p.id] ? 'in-lu' : '') + '">' +
         '<td><button class="star-btn' + (top ? ' on' : '') + '" data-star="' + esc(p.id) + '" title="' + (top ? 'Remove from' : 'Add to') + ' Top Players">' + (top ? '&#9733;' : '&#9734;') + '</button></td>' +
-        '<td class="pl-name" data-add="' + esc(p.id) + '" data-gl="' + esc(p.id) + '">' + esc(p.name) + injB + '</td>' +
+        '<td class="pl-name" data-add="' + esc(p.id) + '" data-gl="' + esc(p.id) + '">' + esc(p.name) + injB + (risk ? '<span class="inj Q" title="' + esc(riskText(risk)) + '" style="background:var(--amber-bg);color:var(--amber);border:1px solid var(--amber);">&#9888; RISK</span>' : '') + '</td>' +
         '<td>' + esc(p.position) + '</td><td>' + esc(p.team) + '</td><td>' + esc(p.opp) + '</td>' +
         '<td class="mono">' + money(p.salary) + '</td><td class="mono">' + p.fppg.toFixed(1) + '</td>' +
         '<td class="mono" data-audit="' + esc(p.id) + '" style="color:' + (u ? 'var(--teal)' : 'var(--muted)') + ';cursor:pointer;white-space:nowrap;" title="Click for every line behind this number.\n\n' + esc(projTooltip(u, 'Unabated')) + '">' + (u ? u.fp.toFixed(1) + (u.approx ? '*' : '') : '&mdash;') + mvHtml + '</td>' +
-        '<td class="mono" data-audit="' + esc(p.id) + '" style="color:' + (pr ? 'var(--gold)' : 'var(--muted)') + ';cursor:pointer;" title="Click for every price behind this number.\n\n' + esc(predTip) + '">' + (pr ? pr.fp.toFixed(1) : '&mdash;') + '</td>' +
+        '<td class="mono" data-audit="' + esc(p.id) + '" style="color:' + (pr ? 'var(--gold)' : 'var(--muted)') + ';cursor:pointer;" title="' + esc((risk ? riskText(risk) + '\n\n' : '') + 'Click for every price behind this number.\n\n' + predTip) + '">' + (pr ? pr.fp.toFixed(1) + (risk ? '<span style="color:var(--amber);margin-left:3px;">&#9888;</span>' : '') : '&mdash;') + '</td>' +
         (function(){ var md = modelProjection(p); return '<td class="mono" style="color:' + (md ? 'var(--violet)' : 'var(--muted)') + ';cursor:help;" title="' + esc(modelTooltip(md, p)) + '">' + (md ? md.fp.toFixed(1) + (md.boost ? '<span class="mv-up" title="Up ' + md.boost.gain.toFixed(1) + ' with teammates out (hover the number for details)">&#9650;' + md.boost.gain.toFixed(1) + '</span>' : '') : '&mdash;') + '</td>'; })() +
         '<td class="mono" style="font-weight:600;" title="' + esc(projSourceUsed(p)) + '">' + pj.toFixed(1) + '</td>' +
         '<td class="mono">' + val.toFixed(2) + '</td>' +
@@ -2277,7 +2299,7 @@
       grp.forEach(function(p){
         var n = normalizeName(p.name), u = M.unabated[n], pr = prediction(p), pj = proj(p), t = TAGS[p.tag] || TAGS.unmatched;
         html += '<tr><td><span class="tp-tier-badge t' + tier + '">' + (tier || '&mdash;') + '</span></td><td>' + esc(p.position) + '</td>' +
-          '<td class="nm" data-gl="' + esc(p.id) + '">' + esc(p.name) + (p.inj ? '<span class="inj ' + esc(p.inj) + '">' + esc(p.inj) + '</span>' : '') + '</td><td>' + esc(p.team) + '</td>' +
+          '<td class="nm" data-gl="' + esc(p.id) + '">' + esc(p.name) + (p.inj ? '<span class="inj ' + esc(p.inj) + '">' + esc(p.inj) + '</span>' : '') + (availRisk(p) ? '<span class="inj Q" title="' + esc(riskText(availRisk(p))) + '" style="background:var(--amber-bg);color:var(--amber);border:1px solid var(--amber);">&#9888;</span>' : '') + '</td><td>' + esc(p.team) + '</td>' +
           '<td class="mono">' + money(p.salary) + '</td><td class="mono" style="font-weight:600;">' + pj.toFixed(1) + '</td>' +
           '<td class="mono" style="color:var(--teal);">' + (u ? u.fp.toFixed(1) : '&mdash;') + '</td><td class="mono" style="color:var(--gold);">' + (pr ? pr.fp.toFixed(1) : '&mdash;') + '</td>' +
           '<td class="mono" style="color:var(--violet);">' + (modelProjection(p) ? modelProjection(p).fp.toFixed(1) : '&mdash;') + '</td>' +
@@ -2632,7 +2654,7 @@
     $('mapperCloseBtn').onclick = function(){ $('mapper').classList.remove('open'); };
     $('loadPredBtn').onclick = async function(){ var b = this; b.disabled = true; try { await Promise.all([fetchKalshi(), fetchPolymarket()]); } catch(e){ console.warn(e); } finally { b.disabled = false; } };
     ['searchBox'].forEach(function(id){ $(id).oninput = renderTable; });
-    ['posFilter', 'teamFilter', 'gameFilter', 'tagFilter', 'mktOnlyFilter', 'movedFilter', 'boostFilter', 'showOutFilter'].forEach(function(id){ $(id).onchange = renderTable; });
+    ['posFilter', 'teamFilter', 'gameFilter', 'tagFilter', 'mktOnlyFilter', 'movedFilter', 'boostFilter', 'riskFilter', 'showOutFilter'].forEach(function(id){ $(id).onchange = renderTable; });
     document.querySelectorAll('#poolTable th[data-key]').forEach(function(h){ h.onclick = function(){ var k = h.getAttribute('data-key'); if (S.sort.key === k) S.sort.dir *= -1; else { S.sort.key = k; S.sort.dir = /name|team|opp|position|tag/.test(k) ? 1 : -1; } renderTable(); saveState(); }; });
     $('poolBody').onclick = function(e){
       var st = e.target.closest('[data-star]'); if (st){ toggleTop(st.getAttribute('data-star')); return; }
@@ -2668,7 +2690,7 @@
   window.NBASlateIQ = { statMeanFromLine: statMeanFromLine, buildProjection: buildProjection, parseCsvText: parseCsvText, loadPool: loadPool,
     optimize: optimize, bulkGenerate: bulkGenerate, state: function(){ return S; }, mode: function(){ return M; }, proj: proj, slots: slots, byId: function(){ return byId; },
     computeUnabated: computeUnabated, setRawUnabated: function(r){ rawUnabated = r; }, setBtMap: function(m){ btMap = m; }, ladderMeans: ladderMeans,
-    kalshiName: kalshiName, logRatios: logRatios, glStatus: glStatus, glHtml: glHtml, runPropCheck: runPropCheck, openAudit: openAudit, teamStats: teamStats, modelProjection: modelProjection, modelBase: modelBase, teamAdjust: teamAdjust, vacatedMinutes: vacatedMinutes, kalshiLine: kalshiLine, polyStat: polyStat, buildOddsMap: buildOddsMap, refresh: refreshLineupUI, switchMode: switchMode, mapperRows: mapperRows, guessStat: guessStat };
+    kalshiName: kalshiName, logRatios: logRatios, glStatus: glStatus, glHtml: glHtml, availRisk: availRisk, runPropCheck: runPropCheck, openAudit: openAudit, teamStats: teamStats, modelProjection: modelProjection, modelBase: modelBase, teamAdjust: teamAdjust, vacatedMinutes: vacatedMinutes, kalshiLine: kalshiLine, polyStat: polyStat, buildOddsMap: buildOddsMap, refresh: refreshLineupUI, switchMode: switchMode, mapperRows: mapperRows, guessStat: guessStat };
 
   loadState();
   renderLegend(); wire(); glWire();
